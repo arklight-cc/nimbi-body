@@ -45,17 +45,7 @@ export interface Engine {
   /** Shows the pose (called every frame). dtMs: since the last call. */
   update(pose: Pose, dtMs: number): void;
   dispose(): void;
-  /**
-   * Where she stands in the canvas (for a stage over the whole screen): engines that can place her take it,
-   * and from then on keep her there instead of fitting her to the canvas.
-   */
-  place?(p: Placement): void;
-  /** Whether a point of the canvas (CSS pixels) is on her (for letting clicks through everywhere else). */
-  hit?(x: number, y: number): boolean;
 }
-
-/** Where she stands: the middle of her (x) and the top of her (y), and her whole height, in CSS pixels. */
-export type Placement = { x: number; y: number; height: number };
 
 /** Makes an engine to draw into a place (a canvas, a folder of images, ...) the engine knows. */
 export type EngineFactory = (target: unknown) => Engine;
