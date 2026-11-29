@@ -141,6 +141,12 @@ export class Signals {
   /** The whole avatar's last tilt and how fast it has been moving (degrees a second, eased), for the dip. */
   private wholeWas: number | null = null;
   private wholeSpeed = 0;
+  /** Where she has moved her weight to (-1 to 1), moved there quickly and held; when she moves next. */
+  private readonly stepSpring = new Spring();
+  private stepTo = 0;
+  private nextStep = 0;
+  /** A lift with a stressed word, settling back. */
+  private readonly hopSpring = new Spring();
 
   constructor(
     private readonly cfg: BodyConfig,
@@ -334,14 +340,30 @@ export class Signals {
     // the whole avatar with her body (larger after talking a while), lifted a little with her voice
     const wm = m.whole;
     const boost = 1 + wm.speaking * this.energy;
-    const roll = wm.roll * body.roll * boost;
+    // steps: quickly to a new place now and then (sooner after talking a while), held there
+    if (wm.step.roll || wm.step.x) {
+      if (this.now >= this.nextStep) {
+        if (this.nextStep > 0 && awake) {
+          // a real move each time: at least a third of the way across
+          let to = this.rnd() * 2 - 1;
+          if (Math.abs(to - this.stepTo) < 0.66) to = this.stepTo + (to >= this.stepTo ? 0.66 : -0.66);
+          this.stepTo = clamp(to, -1, 1);
+        }
+        this.nextStep = this.now + this.gap(wm.step.everySec) / boost;
+      }
+    }
+    const ss = wm.step.spring;
+    const stepped = this.stepSpring.step(awake ? this.stepTo : 0, dtMs, ss.hz, ss.damping);
+    const hs2 = wm.hopSpring;
+    const hop = this.hopSpring.step(0, dtMs, hs2.hz, hs2.damping);
+    const roll = (wm.roll * body.roll + wm.step.roll * stepped) * boost;
     // moving across, she sinks a little on the way and comes up at the end (weight moved, not slid)
     if (dtMs > 0) {
       const speed = this.wholeWas === null ? 0 : Math.abs(roll - this.wholeWas) / (dtMs / 1000);
       this.wholeSpeed = ease(this.wholeSpeed, speed, dtMs, 150);
       this.wholeWas = roll;
     }
-    const whole = { x: wm.x * body.yaw * boost, y: wm.y * body.pitch * boost - wm.bob * this.voice + wm.dip * this.wholeSpeed, roll, pivot: wm.pivot };
+    const whole = { x: (wm.x * body.yaw + wm.step.x * stepped) * boost, y: wm.y * body.pitch * boost - wm.bob * this.voice + wm.dip * this.wholeSpeed + hop, roll, pivot: wm.pivot };
     return {
       mouth: awake ? this.mouth : 0,
       expressions,
@@ -367,6 +389,9 @@ export class Signals {
     // not every stressed word alike: some small, some big
     const k = clamp(level * this.cfg.motion.mouth.gain) * (this.cfg.motion.byFeeling[this.feeling]?.lively ?? 1) * (0.4 + 0.8 * this.rnd());
     this.lastBeat = this.now;
+    // the whole of her lifts a little with the word (a push up that settles back)
+    const wh = this.cfg.motion.whole;
+    if (wh.hop) this.hopSpring.v -= 2 * 2 * Math.PI * wh.hopSpring.hz * wh.hop * k;
     this.beat = {
       yaw: this.beat.yaw + (this.rnd() * 2 - 1) * b.yaw * k,
       // mostly down, as people stress a word

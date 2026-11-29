@@ -145,6 +145,22 @@ describe('the signals', () => {
     expect(avg(fast)).toBeGreaterThan(avg(slow) * 3);
   });
 
+  it('steps: she moves her weight quickly to a new place and holds it; a stressed word lifts her', () => {
+    const s = new Signals(parseConfig({ engine: 'test', model: 'm', motion: { whole: { step: { roll: 5, everySec: [2, 2] }, hop: 0.05 } } }), mulberry(7));
+    const ps = frames(s, 20_000);
+    const rolls = ps.map((p) => p.whole.roll);
+    // it moves: across most of the range, more than once
+    expect(Math.max(...rolls) - Math.min(...rolls)).toBeGreaterThan(4);
+    // and holds: most frames are nearly still
+    const still = rolls.slice(1).filter((r, i) => Math.abs(r - rolls[i]!) < 0.01).length;
+    expect(still / rolls.length).toBeGreaterThan(0.4);
+    // a stressed word: up (y below 0), then back
+    s.apply({ name: 'speech.level', data: { level: 0.25 } });
+    const after = frames(s, 2000).map((p) => p.whole.y);
+    expect(Math.min(...after)).toBeLessThan(-0.01);
+    expect(Math.abs(after.at(-1)!)).toBeLessThan(0.002);
+  });
+
   it('listening: the head tilts; a nod when they stop; then she thinks, looking away, and looks back to speak', () => {
     // every die below the chances: nods, and looking away (no drift of its own, to see these alone)
     const s = new Signals(stillCfg, () => 0.1);
