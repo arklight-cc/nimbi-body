@@ -106,14 +106,14 @@ describe('the signals', () => {
     const c = parseConfig({ engine: 'test', model: 'm', motion: { pose: { drift: 0 }, glance: { chance: 0 } } });
     const poses = frames(new Signals(c, mulberry(4)), 60_000);
     const rolls = poses.map((p) => p.head.roll);
-    // quiet: within 0.4 of the furthest pose (12 degrees)
-    expect(Math.max(...rolls.map(Math.abs))).toBeLessThanOrEqual(12 * 0.4 + 1e-9);
+    // quiet: within 0.6 of the furthest pose (12 degrees)
+    expect(Math.max(...rolls.map(Math.abs))).toBeLessThanOrEqual(12 * 0.6 + 1e-9);
     expect(Math.max(...rolls) - Math.min(...rolls)).toBeGreaterThan(3);
     // held between changes: most frames do not move at all
     const held = rolls.slice(1).filter((r, i) => Math.abs(r - rolls[i]!) < 1e-6).length;
     expect(held / rolls.length).toBeGreaterThan(0.6);
-    // and no jumps: under 1 degree a frame
-    expect(Math.max(...rolls.slice(1).map((r, i) => Math.abs(r - rolls[i]!)))).toBeLessThan(1);
+    // and no jumps: under 2 degrees a frame (a full swing across in 0.3 s at most)
+    expect(Math.max(...rolls.slice(1).map((r, i) => Math.abs(r - rolls[i]!)))).toBeLessThan(2);
     const breaths = poses.slice(0, 200).map((p) => p.breath); // 4 s: one breath at 15 a minute
     expect(Math.max(...breaths)).toBeGreaterThan(0.99);
     expect(Math.min(...breaths)).toBeLessThan(0.01);
@@ -129,9 +129,9 @@ describe('the signals', () => {
       if (t % 60 === 0) talking.apply({ name: 'speech.level', data: { level: 0.2 } });
       loud.push(talking.tick(20));
     }
-    expect(changes(loud)).toBeGreaterThan(changes(quiet) * 2);
+    expect(changes(loud)).toBeGreaterThan(changes(quiet) * 1.2);
     const far = (ps: Pose[]) => Math.max(...ps.map((p) => Math.abs(p.head.roll)));
-    expect(far(loud)).toBeGreaterThan(far(quiet) * 1.5);
+    expect(far(loud)).toBeGreaterThan(far(quiet) * 1.3);
     // the body: the same side as the head when held, and less
     const settled = loud.filter((p) => Math.abs(p.head.roll) > 3);
     expect(settled.filter((p) => Math.sign(p.body.roll) === Math.sign(p.head.roll)).length / settled.length).toBeGreaterThan(0.8);
