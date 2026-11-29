@@ -210,9 +210,9 @@ describe('the signals', () => {
     expect(Math.max(...still.map((p) => Math.abs(p.body.roll)))).toBeGreaterThan(2); // the lean bends the body
     const c = parseConfig({ engine: 'test', model: 'm', motion: { whole: { pivot: 0.3, headWidth: 0.15 } } });
     const ys = sampled(new Signals(c, mulberry(6)), 600, true, (p) => p.whole.y / 0.15);
-    expect(sd(ys)).toBeGreaterThan(0.06); // measured 0.08 head widths
-    expect(sd(ys)).toBeLessThan(0.12);
-    expect(acf(ys, 2)).toBeLessThan(0.6); // quick: 0.41 after 0.2 s
+    expect(sd(ys)).toBeGreaterThan(0.01); // small and slow (the owner: the stream's quick bob looked too sudden)
+    expect(sd(ys)).toBeLessThan(0.05);
+    expect(acf(ys, 2)).toBeGreaterThan(0.8); // no sudden drops: much the same 0.2 s later
     const xs = sampled(new Signals(c, mulberry(6)), 600, true, (p) => p.whole.x / 0.15);
     expect(sd(xs)).toBeGreaterThan(0.05);
     expect(sd(xs)).toBeLessThan(0.12);

@@ -131,7 +131,8 @@ export const defaultMotion: Motion = {
     neck: { reach: 2.7, reachSpread: 0.65, sec: 0.32, secSpread: 0.9, link: 0.6, centre: 3.1, centreKeep: 0.5, pause: 0.16 },
     turn: { reach: 1.8, reachSpread: 0.7, sec: 0.24, secSpread: 0.6, link: 0.7, centre: 7.6, centreKeep: 0.6, pause: 0.12 },
     nod: { reach: 1.8, reachSpread: 0.7, sec: 0.2, secSpread: 0.65, link: 0.3, centre: 4.6, centreKeep: 0.4, pause: 0.1 },
-    bob: { reach: 0.062, reachSpread: 0.65, sec: 0.17, secSpread: 0.75, link: 0.4, centre: 0.035, centreKeep: 0, pause: 0.15 },
+    // up and down: slow and small (2026-11-30, the owner: too sudden; the stream's quick bob was mostly the ribbons' own swing)
+    bob: { reach: 0.025, reachSpread: 0.5, sec: 0.9, secSpread: 0.5, link: 0.4, centre: 0.015, centreKeep: 0.3, pause: 0.3 },
     sway: { reach: 0.058, reachSpread: 0.6, sec: 0.42, secSpread: 0.9, link: 0.5, centre: 0.05, centreKeep: 0, pause: 0.2 },
     cornerSec: 0.02,
     turnWithLean: -0.5,
