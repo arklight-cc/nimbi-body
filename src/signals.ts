@@ -1,15 +1,18 @@
 /**
- * From the window's events to a pose, frame by frame, by the settings' `motion` (no model format here):
+ * From the window's events to a pose, frame by frame, by the settings' `motion` (no model format here).
+ *
+ * How she moves (rebuilt 2026-11-29 from clips of an AI VTuber looked at frame by frame): she holds a pose of
+ * the head (a tilt, a turn), and now and then changes it, quickly but smoothly (eased in and out, no swinging
+ * past), then holds the new one with only a little drift. While she talks the changes come every second or so
+ * and are larger; listening and quiet, fewer and smaller. The body leans the same way, less and a little later;
+ * the whole avatar follows the body a little. On top of that, smaller things with reasons:
  * - the mouth follows speech.level (quick to open, slower to close);
- * - the head beats with her voice: each stressed word throws it a little, louder ones more, and talking a
- *   while livens her sway; at the end of a sentence a nod now and then;
- * - head and body move as springs, swinging past and settling, not sliding into place;
- * - the expression fades to the feeling's look, and a feeling changes the manner too (bouncier, turned away,
+ * - a stressed word nods the head a little; at the end of a sentence a nod now and then;
+ * - the expression fades to the feeling's look, and a feeling changes the manner too (larger, turned away,
  *   head down);
- * - the eyes blink at random, rest half shut when drowsy, shut asleep; they jump a little now and then, look
- *   away while she thinks, and with the head when she glances aside (when nobody is talking);
+ * - the eyes blink at random, rest half shut when drowsy, shut asleep; they jump a little now and then, stay
+ *   on you while the head moves, look away while she thinks, and with the head when she glances aside;
  * - listening, the head tilts and nods now and then, and nods when they stop.
- * Movement has reasons and timing (her voice, their turn, her thinking); the wander under it is only a floor.
  */
 import type { BodyState } from '@arklight/nimbi-kernel';
 import type { BodyConfig } from './config.ts';
@@ -22,6 +25,11 @@ const clamp = (v: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
 const STATES: readonly BodyState[] = ['awake', 'drowsy', 'asleep', 'away'];
 /** Eases a value towards a target with a time constant (ms). */
 const ease = (v: number, target: number, dtMs: number, ms: number) => v + (target - v) * (1 - Math.exp(-dtMs / Math.max(1, ms)));
+/** Eased in and out, 0 to 1 (minimum jerk: how a hand or a head moves from one place to another). */
+const smooth = (s: number) => (s <= 0 ? 0 : s >= 1 ? 1 : s * s * s * (s * (s * 6 - 15) + 10));
+const ZERO: Turn = { yaw: 0, pitch: 0, roll: 0 };
+const mix = (a: Turn, b: Turn, k: number): Turn => ({ yaw: a.yaw + (b.yaw - a.yaw) * k, pitch: a.pitch + (b.pitch - a.pitch) * k, roll: a.roll + (b.roll - a.roll) * k });
+const plus = (...ts: Turn[]): Turn => ts.reduce((s, t) => ({ yaw: s.yaw + t.yaw, pitch: s.pitch + t.pitch, roll: s.roll + t.roll }), ZERO);
 
 /** A damped spring towards a target: it overshoots and settles (damping below 1). */
 export class Spring {
@@ -70,6 +78,23 @@ export class Noise {
   }
 }
 
+/** A turn moving from one held pose to the next: eased in and out over `ms`, then held. */
+class Move {
+  from: Turn = ZERO;
+  to: Turn = ZERO;
+  at = 0;
+  ms = 1;
+  value(now: number): Turn {
+    return mix(this.from, this.to, smooth((now - this.at) / this.ms));
+  }
+  go(now: number, to: Turn, ms: number): void {
+    this.from = this.value(now);
+    this.to = to;
+    this.at = now;
+    this.ms = Math.max(1, ms);
+  }
+}
+
 /** A value that drifts to a new random target every [min, max] seconds, smoothly. */
 class Wander {
   value = 0;
@@ -98,8 +123,6 @@ class Wander {
 export class Signals {
   private level = 0;
   private voice = 0;
-  /** How loud she has been lately (0 to 1). */
-  private energy = 0;
   private mouth = 0;
   private state: BodyState = 'awake';
   private feeling = '';
@@ -115,15 +138,23 @@ export class Signals {
   private breathT = 0;
   /** A nod going on: ms into it, or -1. */
   private nodMs = -1;
+  private nodDeg = 0;
   private nextListenNod = 0;
-  /** The throw of the last beats (degrees), dying away. */
-  private beat: Turn = { yaw: 0, pitch: 0, roll: 0 };
+  /** The nudge of the last stressed words (degrees), dying away. */
+  private beat: Turn = ZERO;
   private lastBeat = -1e9;
-  /** A glance aside: its yaw, until when; and when to think of the next one. */
-  private glance = { yaw: 0, until: 0, next: 0 };
-  /** The body's sway and lean, the head's own drift: each axis its own noise. */
-  private readonly sway: { yaw: Noise; pitch: Noise; roll: Noise; lean: Noise };
+  /** A glance aside: until when; and when to think of the next one. */
+  private glance = { until: 0, next: 0 };
+  /** The held poses of head and body, and when the next change comes. */
+  private readonly headMove = new Move();
+  private readonly bodyMove = new Move();
+  private nextPose = 0;
+  /** The side of the last tilt (the next one mostly goes to the other). */
+  private side = 1;
+  /** A little drift while holding a pose. */
   private readonly drift: { yaw: Noise; pitch: Noise; roll: Noise };
+  /** Things that come and go eased, not jumped: the listening tilt, the feeling's head, sleepiness. */
+  private held: Turn = ZERO;
   private readonly armDrift: { left: Noise; right: Noise };
   /** The arms' swing from the last beats, dying away. */
   private armBeat = { left: 0, right: 0, shoulders: 0 };
@@ -131,22 +162,11 @@ export class Signals {
   /** Arms and shoulders move as soft springs (no jumps: 2026-11-29, the owner: they jittered as she spoke). */
   private readonly armSpring = { left: new Spring(), right: new Spring(), shoulders: new Spring() };
   /** A glance's turn, eased in and out (not jumped), each at its own pace. */
-  private glanceNow: Turn = { yaw: 0, pitch: 0, roll: 0 };
-  private glanceTo: Turn = { yaw: 0, pitch: 0, roll: 0 };
+  private glanceNow: Turn = ZERO;
+  private glanceTo: Turn = ZERO;
   private glanceEase = 400;
   private readonly gazeX: Wander;
   private readonly gazeY: Wander;
-  private readonly head = { yaw: new Spring(), pitch: new Spring(), roll: new Spring() };
-  private readonly body = { yaw: new Spring(), pitch: new Spring(), roll: new Spring() };
-  /** The whole avatar's last tilt and how fast it has been moving (degrees a second, eased), for the dip. */
-  private wholeWas: number | null = null;
-  private wholeSpeed = 0;
-  /** Where she has moved her weight to (-1 to 1), moved there quickly and held; when she moves next. */
-  private readonly stepSpring = new Spring();
-  private stepTo = 0;
-  private nextStep = 0;
-  /** A lift with a stressed word, settling back. */
-  private readonly hopSpring = new Spring();
 
   constructor(
     private readonly cfg: BodyConfig,
@@ -156,12 +176,11 @@ export class Signals {
     this.look = { from: none, to: none, t: 1 };
     this.nextBlinkMs = this.blinkGap();
     this.glance.next = this.gap(cfg.motion.glance.everySec);
-    // weight moves slowly; the head drifts; the eyes jump (a saccade takes tens of ms)
-    this.sway = { yaw: new Noise(rnd), pitch: new Noise(rnd), roll: new Noise(rnd), lean: new Noise(rnd, 2) };
-    this.drift = { yaw: new Noise(rnd), pitch: new Noise(rnd), roll: new Noise(rnd) };
+    this.drift = { yaw: new Noise(rnd, 2), pitch: new Noise(rnd, 2), roll: new Noise(rnd, 2) };
     this.armDrift = { left: new Noise(rnd, 2), right: new Noise(rnd, 2) };
     this.gazeX = new Wander(rnd, 30);
     this.gazeY = new Wander(rnd, 30);
+    this.nextPose = this.gap(cfg.motion.pose.everySec.quiet);
   }
 
   /** Takes one event from the window (others are ignored). */
@@ -175,7 +194,9 @@ export class Signals {
         this.level = clamp(d.level);
         if (this.level > 0 && this.thinking) this.stopThinking();
         if (this.level > 0) this.glance.until = 0;
-        // a stressed word: her voice rises clearly; it throws the head
+        // she starts to speak: a new pose soon
+        if (was === 0 && this.level > 0) this.nextPose = Math.min(this.nextPose, this.now + 150);
+        // a stressed word: her voice rises clearly; a small nudge of the head
         if (this.level > 0.02 && this.level > was * 1.3 + 0.01 && this.now - this.lastBeat >= m.beats.minGapMs) this.beatNow(this.level);
         // the end of a sentence: a small nod now and then
         if (was > 0 && this.level === 0 && this.rnd() < m.speaking.nodAtBreaks) this.nod();
@@ -235,7 +256,6 @@ export class Signals {
     this.mouth = ease(this.mouth, target, dtMs, target > this.mouth ? m.mouth.attackMs : m.mouth.releaseMs);
     if (this.mouth < 0.005) this.mouth = 0;
     this.voice = ease(this.voice, this.level, dtMs, 120);
-    this.energy = ease(this.energy, clamp(this.level * m.mouth.gain), dtMs, m.energy.seconds * 1000);
     // the expression change
     this.look.t = Math.min(1, this.look.t + dtMs / Math.max(1, m.feelingFadeMs));
     if (this.look.t > 0.999) this.look.t = 1;
@@ -252,26 +272,18 @@ export class Signals {
     const perMin = this.state === 'asleep' ? m.breath.asleepPerMinute : m.breath.perMinute;
     this.breathT = (this.breathT + (dtMs / 60_000) * perMin) % 1;
     const breath = (1 - Math.cos(this.breathT * 2 * Math.PI)) / 2;
-    // the body: an irregular sway (larger after talking a while, quicker when glad), her weight moved now and then
-    const still = this.state === 'asleep' ? 0.3 : 1;
-    const sway = m.idle.sway * (fm.sway ?? 1) * (1 + m.energy.sway * this.energy) * still;
-    const swayDt = dtMs * (fm.tempo ?? 1) * (1 + 0.5 * this.energy);
-    const leanSec = (m.idle.shiftEverySec[0] + m.idle.shiftEverySec[1]) / 2;
-    const fill = (v: number) => (m.idle.fill > 1 ? Math.tanh(v * m.idle.fill) / Math.tanh(m.idle.fill) : v);
-    // the head lingers facing you and far to a side, passing quickly between (an S-curve on how far it is out)
-    const poles = (v: number) => {
-      const p = m.idle.poles;
-      if (p === 1) return v;
-      const x = Math.min(1, Math.abs(v));
-      return Math.sign(v) * (x ** p / (x ** p + (1 - x) ** p));
+
+    // poses: held, and changed now and then
+    if (this.now >= this.nextPose) this.newPose(awake, fm.sway ?? 1, fm.tempo ?? 1);
+    const pm = m.pose;
+    const still = this.state === 'asleep' ? 0.2 : 1;
+    const driftSec = 3;
+    const drift: Turn = {
+      yaw: pm.drift * still * this.drift.yaw.step(dtMs, driftSec),
+      pitch: pm.drift * still * 0.6 * this.drift.pitch.step(dtMs, driftSec * 1.2),
+      roll: pm.drift * still * this.drift.roll.step(dtMs, driftSec * 1.4),
     };
-    const ba = m.idle.bodyAxes;
-    const bodyGoal: Turn = {
-      yaw: sway * ba.yaw * fill(this.sway.yaw.step(swayDt, m.idle.swaySec * 1.3)) + (fm.turn ?? 0) * 0.3,
-      pitch: sway * ba.pitch * fill(this.sway.pitch.step(swayDt, m.idle.swaySec * 0.9)),
-      roll: sway * ba.roll * fill(this.sway.roll.step(swayDt, m.idle.swaySec)) + m.idle.shift * still * fill(this.sway.lean.step(dtMs, leanSec)),
-    };
-    // the head: wander, beats with her voice, a glance aside, a nod, listening tilt, a feeling, sleepiness
+    // listening: nods now and then
     if (this.listening && this.now >= this.nextListenNod) {
       if (this.rnd() < m.listening.nodChance) this.nod();
       this.nextListenNod = this.now + this.gap(m.listening.nodEverySec);
@@ -282,24 +294,25 @@ export class Signals {
     let nod = 0;
     if (this.nodMs >= 0) {
       this.nodMs += dtMs;
-      nod = this.nodMs < m.nod.ms ? m.nod.deg * Math.sin((Math.PI * this.nodMs) / m.nod.ms) : 0;
+      nod = this.nodMs < m.nod.ms ? this.nodDeg * Math.sin((Math.PI * this.nodMs) / m.nod.ms) : 0;
       if (this.nodMs >= m.nod.ms) this.nodMs = -1;
     }
+    // what comes and goes with a state, eased in and out: the listening tilt, the feeling's head, sleepiness
     const down = (this.state === 'asleep' ? m.asleepHeadDown : this.state === 'drowsy' ? m.drowsyHeadDown : 0) + (fm.headDown ?? 0);
-    const tilt = (this.listening ? m.listening.tilt : 0) + (fm.tilt ?? 0);
-    // the head's own drift: every axis, irregular, more when lively
-    const headSec = (m.idle.headEverySec[0] + m.idle.headEverySec[1]) / 2;
-    const headAmp = m.idle.head * still * (1 + 0.6 * this.energy);
-    const ha = m.idle.headAxes;
-    const drift: Turn = {
-      yaw: headAmp * ha.yaw * poles(fill(this.drift.yaw.step(swayDt, headSec))),
-      pitch: headAmp * ha.pitch * poles(fill(this.drift.pitch.step(swayDt, headSec * 1.2))),
-      roll: headAmp * ha.roll * poles(fill(this.drift.roll.step(swayDt, headSec * 1.4))),
-    };
+    const heldTo: Turn = { yaw: fm.turn ?? 0, pitch: down, roll: (this.listening ? m.listening.tilt : 0) + (fm.tilt ?? 0) };
+    this.held = { yaw: ease(this.held.yaw, heldTo.yaw, dtMs, 400), pitch: ease(this.held.pitch, heldTo.pitch, dtMs, 400), roll: ease(this.held.roll, heldTo.roll, dtMs, 400) };
+    // a glance eased in and out over a few hundred ms
+    const gTo = this.now < this.glance.until ? this.glanceTo : ZERO;
+    const g = (k: keyof Turn) => ease(this.glanceNow[k], gTo[k], dtMs, this.glanceEase);
+    this.glanceNow = { yaw: g('yaw'), pitch: g('pitch'), roll: g('roll') };
+    const voiceUp: Turn = { yaw: 0, pitch: -this.voice * m.speaking.headGain * 0.3, roll: 0 };
+    const head = plus(this.headMove.value(this.now), drift, this.held, this.beat, this.glanceNow, { yaw: 0, pitch: nod, roll: 0 }, voiceUp);
+    const body = plus(this.bodyMove.value(this.now), { yaw: drift.yaw * 0.3, pitch: drift.pitch * 0.3, roll: drift.roll * 0.3 }, { yaw: (fm.turn ?? 0) * 0.2, pitch: 0, roll: 0 });
+
     // arms and shoulders: their own drift, the swing of the beats, the shoulders with each breath
     const armFade = Math.exp(-dtMs / Math.max(1, m.arms.decayMs));
     this.armBeat = { left: this.armBeat.left * armFade, right: this.armBeat.right * armFade, shoulders: this.armBeat.shoulders * armFade };
-    const armSide = (n: Noise, b: number) => clamp(m.arms.drift * still * fill(n.step(swayDt, m.arms.everySec)) + b, -1, 1);
+    const armSide = (n: Noise, b: number) => clamp(m.arms.drift * still * n.step(dtMs, m.arms.everySec) + b, -1, 1);
     const as = m.arms.spring;
     const arms = {
       left: clamp(this.armSpring.left.step(armSide(this.armDrift.left, this.armBeat.left), dtMs, as.hz, as.damping), -1, 1),
@@ -307,63 +320,18 @@ export class Signals {
     };
     const shoulderGoal = m.shoulders.breath * (this.state === 'asleep' ? 0.5 : 1) * Math.max(0, breath - 0.5) * 2 + this.armBeat.shoulders;
     const shoulders = clamp(this.armSpring.shoulders.step(shoulderGoal, dtMs, as.hz, as.damping));
-    // a glance eased in and out over a few hundred ms
-    const gTo = this.now < this.glance.until ? this.glanceTo : { yaw: 0, pitch: 0, roll: 0 };
-    const g = (k: keyof Turn) => ease(this.glanceNow[k], gTo[k], dtMs, this.glanceEase);
-    this.glanceNow = { yaw: g('yaw'), pitch: g('pitch'), roll: g('roll') };
-    const headGoal: Turn = {
-      yaw: drift.yaw + this.beat.yaw + this.glanceNow.yaw + (fm.turn ?? 0),
-      // her voice lifts the head a little as she speaks (speaking up, not down)
-      pitch: drift.pitch + down + nod + this.beat.pitch + this.glanceNow.pitch - this.voice * m.speaking.headGain * 0.3,
-      roll: drift.roll + tilt + this.beat.roll + this.glanceNow.roll,
-    };
-    const hs = m.spring.head;
-    const bs = m.spring.body;
-    const head: Turn = {
-      yaw: this.head.yaw.step(headGoal.yaw, dtMs, hs.hz, hs.damping),
-      pitch: this.head.pitch.step(headGoal.pitch, dtMs, hs.hz, hs.damping),
-      roll: this.head.roll.step(headGoal.roll, dtMs, hs.hz, hs.damping),
-    };
-    const body: Turn = {
-      yaw: this.body.yaw.step(bodyGoal.yaw, dtMs, bs.hz, bs.damping),
-      pitch: this.body.pitch.step(bodyGoal.pitch, dtMs, bs.hz, bs.damping),
-      roll: this.body.roll.step(bodyGoal.roll, dtMs, bs.hz, bs.damping),
-    };
+
     // the eyes: small jumps; away while thinking (back when she speaks); with the head when she glances aside
     if (this.thinking && this.now - this.thinkingSince > 4000) this.stopThinking();
     const gx = this.gazeX.step(dtMs, this.lookingAway ? 0 : m.gaze.saccade, m.gaze.saccadeEverySec, 0);
     const gy = this.gazeY.step(dtMs, this.lookingAway ? 0 : m.gaze.saccade * 0.6, m.gaze.saccadeEverySec, 0);
     const glanceEyes = clamp(this.glanceNow.yaw / 40, -0.5, 0.5);
-    // eye contact: the eyes turn back against the head's drift (not while glancing aside or thinking)
+    // eye contact: the eyes turn back against the head, so they stay on you (not while glancing or thinking)
     const keep = this.lookingAway ? 0 : m.gaze.contact * (1 - clamp(Math.abs(this.glanceNow.yaw) / 10));
     const back = { x: (-head.yaw / m.gaze.contactDeg) * keep, y: (head.pitch / m.gaze.contactDeg) * keep };
-    // the whole avatar with her body (larger after talking a while), lifted a little with her voice
+    // the whole avatar follows the body a little
     const wm = m.whole;
-    const boost = 1 + wm.speaking * this.energy;
-    // steps: quickly to a new place now and then (sooner after talking a while), held there
-    if (wm.step.roll || wm.step.x) {
-      if (this.now >= this.nextStep) {
-        if (this.nextStep > 0 && awake) {
-          // a real move each time: at least a third of the way across
-          let to = this.rnd() * 2 - 1;
-          if (Math.abs(to - this.stepTo) < 0.66) to = this.stepTo + (to >= this.stepTo ? 0.66 : -0.66);
-          this.stepTo = clamp(to, -1, 1);
-        }
-        this.nextStep = this.now + this.gap(wm.step.everySec) / boost;
-      }
-    }
-    const ss = wm.step.spring;
-    const stepped = this.stepSpring.step(awake ? this.stepTo : 0, dtMs, ss.hz, ss.damping);
-    const hs2 = wm.hopSpring;
-    const hop = this.hopSpring.step(0, dtMs, hs2.hz, hs2.damping);
-    const roll = (wm.roll * body.roll + wm.step.roll * stepped) * boost;
-    // moving across, she sinks a little on the way and comes up at the end (weight moved, not slid)
-    if (dtMs > 0) {
-      const speed = this.wholeWas === null ? 0 : Math.abs(roll - this.wholeWas) / (dtMs / 1000);
-      this.wholeSpeed = ease(this.wholeSpeed, speed, dtMs, 150);
-      this.wholeWas = roll;
-    }
-    const whole = { x: (wm.x * body.yaw + wm.step.x * stepped) * boost, y: wm.y * body.pitch * boost - wm.bob * this.voice + wm.dip * this.wholeSpeed + wm.sag * roll * roll + hop, roll, pivot: wm.pivot };
+    const whole = { x: wm.x * body.roll, y: 0, roll: wm.roll * body.roll, pivot: wm.pivot };
     return {
       mouth: awake ? this.mouth : 0,
       expressions,
@@ -383,18 +351,38 @@ export class Signals {
     };
   }
 
-  /** A stressed word: the head thrown a little, more the louder (and the livelier her feeling). */
+  /** A new pose of the head (and the body after it): larger and sooner while she talks, a tilt mostly to the other side. */
+  private newPose(awake: boolean, amp: number, tempo: number) {
+    const pm = this.cfg.motion.pose;
+    const speaking = this.level > 0 || this.voice > 0.01;
+    const mode = speaking ? 'speaking' : this.listening ? 'listening' : 'quiet';
+    const size = (speaking ? 1 : this.listening ? (1 + pm.quiet) / 2 : pm.quiet) * amp * (awake ? 1 : 0.15);
+    let to: Turn;
+    if (this.rnd() < pm.centre) {
+      // facing you, nearly straight
+      to = { yaw: (this.rnd() * 2 - 1) * pm.head.yaw * 0.2 * size, pitch: (this.rnd() * 2 - 1) * pm.head.pitch * 0.3 * size, roll: (this.rnd() * 2 - 1) * pm.head.roll * 0.15 * size };
+    } else {
+      if (this.rnd() < pm.flip) this.side = -this.side;
+      const far = 0.45 + 0.55 * this.rnd();
+      to = {
+        yaw: (this.rnd() * 2 - 1) * pm.head.yaw * size,
+        pitch: (this.rnd() * 2 - 1) * pm.head.pitch * size,
+        roll: this.side * far * pm.head.roll * size,
+      };
+    }
+    const ms = this.gap(pm.moveSec);
+    this.headMove.go(this.now, to, ms);
+    this.bodyMove.go(this.now, { yaw: to.yaw * pm.body.yaw, pitch: to.pitch * pm.body.pitch, roll: to.roll * pm.body.roll }, ms * pm.bodySlower);
+    this.nextPose = this.now + ms + this.gap(pm.everySec[mode]) / tempo;
+  }
+
+  /** A stressed word: a small nudge of the head, mostly down, more the louder (and the livelier her feeling). */
   private beatNow(level: number) {
     const b = this.cfg.motion.beats;
-    // not every stressed word alike: some small, some big
     const k = clamp(level * this.cfg.motion.mouth.gain) * (this.cfg.motion.byFeeling[this.feeling]?.lively ?? 1) * (0.4 + 0.8 * this.rnd());
     this.lastBeat = this.now;
-    // the whole of her lifts a little with the word (a push up that settles back)
-    const wh = this.cfg.motion.whole;
-    if (wh.hop) this.hopSpring.v -= 2 * 2 * Math.PI * wh.hopSpring.hz * wh.hop * k;
     this.beat = {
       yaw: this.beat.yaw + (this.rnd() * 2 - 1) * b.yaw * k,
-      // mostly down, as people stress a word
       pitch: this.beat.pitch + (0.3 + 0.7 * this.rnd()) * b.pitch * k,
       roll: this.beat.roll + (this.rnd() * 2 - 1) * b.roll * k,
     };
@@ -420,7 +408,6 @@ export class Signals {
     if (!awake || this.listening || this.level > 0 || this.thinking || this.rnd() >= g.chance) return;
     const side = this.rnd() < 0.5 ? -1 : 1;
     const yaw = side * (g.yaw[0] + (g.yaw[1] - g.yaw[0]) * this.rnd());
-    this.glance.yaw = yaw;
     // not only sideways: a little up or down, and the head follows with a tilt
     this.glanceTo = { yaw, pitch: (this.rnd() * 2 - 1) * Math.abs(yaw) * 0.35, roll: -yaw * (0.1 + 0.25 * this.rnd()) };
     this.glanceEase = 250 + 400 * this.rnd();
@@ -428,7 +415,9 @@ export class Signals {
   }
 
   private nod() {
-    if (this.state === 'awake' || this.state === 'drowsy') this.nodMs = 0;
+    if (this.state !== 'awake' && this.state !== 'drowsy') return;
+    this.nodMs = 0;
+    this.nodDeg = this.cfg.motion.nod.deg * (0.6 + 0.4 * this.rnd());
   }
 
   private startThinking() {

@@ -9,8 +9,8 @@ const cfg = parseConfig({
   motion: { blink: { everySec: [2, 2] }, byFeeling: { deflated: { headDown: 10 } } },
 });
 
-/** The same without the head's and body's own drift, to see one movement alone. */
-const stillCfg = parseConfig({ engine: 'test', model: 'm', motion: { idle: { head: 0, sway: 0, shift: 0 }, byFeeling: { deflated: { headDown: 10 } } } });
+/** The same without poses or drift, to see one movement alone. */
+const stillCfg = parseConfig({ engine: 'test', model: 'm', motion: { pose: { head: { yaw: 0, pitch: 0, roll: 0 }, drift: 0 }, byFeeling: { deflated: { headDown: 10 } } } });
 
 /** Runs frames of 20 ms for ms and returns every pose. */
 const frames = (s: Signals, ms: number): Pose[] => {
@@ -102,68 +102,50 @@ describe('the signals', () => {
     expect(run(s, 20).state).toBe('away');
   });
 
-  it('sways and moves its weight within bounds; breathing goes round', () => {
-    const s = new Signals(cfg);
-    const poses = frames(s, 30_000);
-    const rolls = poses.map((p) => p.body.roll);
-    expect(Math.max(...rolls.map(Math.abs))).toBeLessThanOrEqual((2 + 2) * 1.15); // sway + weight, a little overshoot
-    expect(Math.max(...rolls) - Math.min(...rolls)).toBeGreaterThan(1); // it does move
-    // never like a pendulum: the turning points are not evenly spaced
-    const turns = rolls.map((r, i) => (i > 0 && i < rolls.length - 1 && (r - rolls[i - 1]!) * (rolls[i + 1]! - r) < 0 ? i : -1)).filter((i) => i >= 0);
-    const gaps = turns.slice(1).map((t, i) => t - turns[i]!);
-    expect(Math.max(...gaps) / Math.min(...gaps)).toBeGreaterThan(2);
+  it('holds a pose and changes it now and then: eased in and out, never past where it goes; breathing goes round', () => {
+    const c = parseConfig({ engine: 'test', model: 'm', motion: { pose: { drift: 0 }, glance: { chance: 0 } } });
+    const poses = frames(new Signals(c, mulberry(4)), 60_000);
+    const rolls = poses.map((p) => p.head.roll);
+    // quiet: within 0.4 of the furthest pose (12 degrees)
+    expect(Math.max(...rolls.map(Math.abs))).toBeLessThanOrEqual(12 * 0.4 + 1e-9);
+    expect(Math.max(...rolls) - Math.min(...rolls)).toBeGreaterThan(3);
+    // held between changes: most frames do not move at all
+    const held = rolls.slice(1).filter((r, i) => Math.abs(r - rolls[i]!) < 1e-6).length;
+    expect(held / rolls.length).toBeGreaterThan(0.6);
+    // and no jumps: under 1 degree a frame
+    expect(Math.max(...rolls.slice(1).map((r, i) => Math.abs(r - rolls[i]!)))).toBeLessThan(1);
     const breaths = poses.slice(0, 200).map((p) => p.breath); // 4 s: one breath at 15 a minute
     expect(Math.max(...breaths)).toBeGreaterThan(0.99);
     expect(Math.min(...breaths)).toBeLessThan(0.01);
   });
 
-  it('the whole avatar tilts and moves with her body, more after talking a while; still by default', () => {
-    expect(frames(new Signals(cfg), 5000).every((p) => p.whole.x === 0 && p.whole.y === 0 && p.whole.roll === 0)).toBe(true);
-    const wcfg = parseConfig({ engine: 'test', model: 'm', motion: { whole: { roll: 0.5, x: 0.01, y: 0.01, bob: 0.02, speaking: 1 } } });
-    const quiet = frames(new Signals(wcfg, mulberry(3)), 20_000);
-    for (const p of quiet) expect(p.whole.roll).toBeCloseTo(p.body.roll * 0.5, 9);
-    expect(Math.max(...quiet.map((p) => Math.abs(p.whole.x)))).toBeGreaterThan(0);
-    const talking = new Signals(wcfg, mulberry(3));
+  it('while she speaks the poses change more often and go further; the body leans the same way, less', () => {
+    const c = parseConfig({ engine: 'test', model: 'm', motion: { pose: { drift: 0, centre: 0 }, beats: { yaw: 0, pitch: 0, roll: 0 }, glance: { chance: 0 }, speaking: { headGain: 0, nodAtBreaks: 0 } } });
+    const changes = (ps: Pose[]) => ps.slice(1).filter((p, i) => Math.abs(p.head.roll - ps[i]!.head.roll) > 1e-6 && Math.abs(ps[i]!.head.roll - (ps[i - 1] ?? ps[i]!).head.roll) < 1e-6).length;
+    const quiet = frames(new Signals(c, mulberry(5)), 30_000);
+    const talking = new Signals(c, mulberry(5));
     const loud: Pose[] = [];
-    for (let t = 0; t < 20_000; t += 20) {
-      if (t % 200 === 0) talking.apply({ name: 'speech.level', data: { level: 0.25 } });
+    for (let t = 0; t < 30_000; t += 20) {
+      if (t % 60 === 0) talking.apply({ name: 'speech.level', data: { level: 0.2 } });
       loud.push(talking.tick(20));
     }
-    const big = (ps: Pose[]) => Math.max(...ps.map((p) => Math.abs(p.whole.roll / (p.body.roll || 1))));
-    expect(big(loud)).toBeGreaterThan(big(quiet));
+    expect(changes(loud)).toBeGreaterThan(changes(quiet) * 2);
+    const far = (ps: Pose[]) => Math.max(...ps.map((p) => Math.abs(p.head.roll)));
+    expect(far(loud)).toBeGreaterThan(far(quiet) * 1.5);
+    // the body: the same side as the head when held, and less
+    const settled = loud.filter((p) => Math.abs(p.head.roll) > 3);
+    expect(settled.filter((p) => Math.sign(p.body.roll) === Math.sign(p.head.roll)).length / settled.length).toBeGreaterThan(0.8);
+    expect(Math.max(...loud.map((p) => Math.abs(p.body.roll)))).toBeLessThan(far(loud));
   });
 
-  it('moving across, the whole avatar sinks on the way and comes up at the ends', () => {
-    const s = new Signals(parseConfig({ engine: 'test', model: 'm', motion: { whole: { roll: 0.5, dip: 0.01 } } }), mulberry(5));
-    const ps = frames(s, 20_000).slice(50);
-    expect(Math.min(...ps.map((p) => p.whole.y))).toBeGreaterThanOrEqual(0);
-    // lowest where the tilt changes fastest, highest where it turns back
-    const speed = ps.slice(1).map((p, i) => Math.abs(p.whole.roll - ps[i]!.whole.roll));
-    const fast = ps.slice(1).filter((_, i) => speed[i]! > Math.max(...speed) * 0.7).map((p) => p.whole.y);
-    const slow = ps.slice(1).filter((_, i) => speed[i]! < Math.max(...speed) * 0.1).map((p) => p.whole.y);
-    const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
-    expect(avg(fast)).toBeGreaterThan(avg(slow) * 3);
-  });
-
-  it('tilted out to a side she hangs lower, as on an arc', () => {
-    const s = new Signals(parseConfig({ engine: 'test', model: 'm', motion: { whole: { step: { roll: 5, everySec: [2, 2] }, sag: 0.001 } } }), mulberry(9));
-    for (const p of frames(s, 20_000)) expect(p.whole.y).toBeCloseTo(0.001 * p.whole.roll ** 2, 9);
-  });
-
-  it('steps: she moves her weight quickly to a new place and holds it; a stressed word lifts her', () => {
-    const s = new Signals(parseConfig({ engine: 'test', model: 'm', motion: { whole: { step: { roll: 5, everySec: [2, 2] }, hop: 0.05 } } }), mulberry(7));
-    const ps = frames(s, 20_000);
-    const rolls = ps.map((p) => p.whole.roll);
-    // it moves: across most of the range, more than once
-    expect(Math.max(...rolls) - Math.min(...rolls)).toBeGreaterThan(4);
-    // and holds: most frames are nearly still
-    const still = rolls.slice(1).filter((r, i) => Math.abs(r - rolls[i]!) < 0.01).length;
-    expect(still / rolls.length).toBeGreaterThan(0.4);
-    // a stressed word: up (y below 0), then back
-    s.apply({ name: 'speech.level', data: { level: 0.25 } });
-    const after = frames(s, 2000).map((p) => p.whole.y);
-    expect(Math.min(...after)).toBeLessThan(-0.01);
-    expect(Math.abs(after.at(-1)!)).toBeLessThan(0.002);
+  it('the whole avatar follows the body a little; still by default', () => {
+    expect(frames(new Signals(cfg), 5000).every((p) => p.whole.x === 0 && p.whole.y === 0 && p.whole.roll === 0)).toBe(true);
+    const w = new Signals(parseConfig({ engine: 'test', model: 'm', motion: { whole: { roll: 0.5, x: 0.01, pivot: 0.7 } } }), mulberry(3));
+    for (const p of frames(w, 10_000)) {
+      expect(p.whole.roll).toBeCloseTo(p.body.roll * 0.5, 9);
+      expect(p.whole.x).toBeCloseTo(p.body.roll * 0.01, 9);
+      expect(p.whole.pivot).toBe(0.7);
+    }
   });
 
   it('listening: the head tilts; a nod when they stop; then she thinks, looking away, and looks back to speak', () => {
@@ -221,7 +203,7 @@ describe('the signals', () => {
 
   it('glances aside now and then when nobody talks, eyes with the head; not while listening', () => {
     // the dice: glance chance passes (0.1), to her left (0.9 picks +1), far (0.9)
-    const s = new Signals(parseConfig({ engine: 't', model: 'm', motion: { glance: { everySec: [1, 1], chance: 1, yaw: [20, 20], holdSec: [2, 2] }, idle: { head: 0 } } }), () => 0.9);
+    const s = new Signals(parseConfig({ engine: 't', model: 'm', motion: { glance: { everySec: [1, 1], chance: 1, yaw: [20, 20], holdSec: [2, 2] }, pose: { head: { yaw: 0, pitch: 0, roll: 0 }, drift: 0 } } }), () => 0.9);
     const p = run(s, 2000);
     expect(Math.abs(p.head.yaw)).toBeGreaterThan(15);
     expect(Math.sign(p.gaze.x)).toBe(Math.sign(p.head.yaw));
@@ -229,15 +211,15 @@ describe('the signals', () => {
     expect(Math.abs(run(s, 1500).head.yaw)).toBeLessThan(3); // back to them
   });
 
-  it('a sulky feeling turns the head away; a glad one sways quicker', () => {
-    const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 0 }, glance: { chance: 0 }, byFeeling: { sulky: { turn: -12 }, happy: { tempo: 2 } } } });
+  it('a sulky feeling turns the head away', () => {
+    const c = parseConfig({ engine: 't', model: 'm', motion: { pose: { head: { yaw: 0, pitch: 0, roll: 0 }, drift: 0 }, glance: { chance: 0 }, byFeeling: { sulky: { turn: -12 } } } });
     const s = new Signals(c);
     s.apply({ name: 'body.feeling', data: { feeling: 'sulky' } });
     expect(run(s, 2000).head.yaw).toBeLessThan(-10);
   });
 
-  it('arms swing with stressed words, smoothly (no jumps); shoulders rise with each breath; fill pushes the drift out', () => {
-    const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 0, sway: 0, shift: 0 }, arms: { drift: 0, beat: 0.8, chance: 1, minGapMs: 0 } } });
+  it('arms swing with stressed words, smoothly (no jumps); shoulders rise with each breath', () => {
+    const c = parseConfig({ engine: 't', model: 'm', motion: { pose: { head: { yaw: 0, pitch: 0, roll: 0 }, drift: 0 }, arms: { drift: 0, beat: 0.8, chance: 1, minGapMs: 0 } } });
     const s = new Signals(c, dice(0.2, 0.9, 0.5));
     let maxArm = 0;
     let maxStep = 0;
@@ -255,28 +237,10 @@ describe('the signals', () => {
     expect(maxStep).toBeLessThan(0.08); // per 20 ms frame: no jolts
     const breathing = frames(new Signals(stillCfg), 4000).map((p) => p.shoulders);
     expect(Math.max(...breathing)).toBeGreaterThan(0.15);
-    const typical = (fill: number) => {
-      const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 10, fill }, glance: { chance: 0 } } });
-      const yaws = frames(new Signals(c, mulberry(7)), 60_000).map((p) => Math.abs(p.head.yaw)).sort((a, b) => a - b);
-      return yaws[Math.floor(yaws.length / 2)]!;
-    };
-    expect(typical(2.5)).toBeGreaterThan(typical(1) * 1.4);
-  });
-
-  it('poles: the head lingers facing you and far out, and passes quickly between', () => {
-    const share = (poles: number) => {
-      const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 20, fill: 2.5, poles }, glance: { chance: 0 } } });
-      const yaws = frames(new Signals(c, mulberry(11)), 120_000).map((p) => Math.abs(p.head.yaw) / 20);
-      return { centre: yaws.filter((y) => y < 0.15).length / yaws.length, middle: yaws.filter((y) => y > 0.3 && y < 0.7).length / yaws.length };
-    };
-    const even = share(1);
-    const polar = share(3);
-    expect(polar.centre).toBeGreaterThan(even.centre * 1.5);
-    expect(polar.middle).toBeLessThan(even.middle);
   });
 
   it('eye contact: the eyes turn back against the head, so they stay on you', () => {
-    const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 0 }, glance: { chance: 0 }, gaze: { saccade: 0, contact: 1, contactDeg: 30 }, byFeeling: { sulky: { turn: -15 } } } });
+    const c = parseConfig({ engine: 't', model: 'm', motion: { pose: { head: { yaw: 0, pitch: 0, roll: 0 }, drift: 0 }, glance: { chance: 0 }, gaze: { saccade: 0, contact: 1, contactDeg: 30 }, byFeeling: { sulky: { turn: -15 } } } });
     const s = new Signals(c);
     s.apply({ name: 'body.feeling', data: { feeling: 'sulky' } });
     const p = run(s, 3000);
