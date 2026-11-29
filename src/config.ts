@@ -60,6 +60,8 @@ export interface Motion {
     cornerSec: number;
     turnWithLean: number;
     tiltWithLean: number;
+    /** The whole avatar slides a little with the lean, the same way: head widths per degree (the stream's chest: 0.003). */
+    slideWithLean: number;
     leanTo: { whole: number; body: number };
     quiet: { size: number; slow: number };
     asleep: { size: number; slow: number };
@@ -126,17 +128,21 @@ export const defaultMotion: Motion = {
   drowsyLids: 0.5,
   // measured on the reference stream (see swing above); the generator's settings that give back its numbers
   swing: {
-    lean: { reach: 4.4, reachSpread: 0.6, sec: 0.45, secSpread: 0.9, link: 0.6, centre: 3.8, centreKeep: 0.2, pause: 0.22 },
+    lean: { reach: 4.4, reachSpread: 0.6, sec: 0.4, secSpread: 0.9, link: 0.6, centre: 3.8, centreKeep: 0.2, pause: 0.22 },
     // the head's own tilt beyond the lean (the stream's tilt less the lean: sd 4.5)
     neck: { reach: 2.7, reachSpread: 0.65, sec: 0.32, secSpread: 0.9, link: 0.6, centre: 3.1, centreKeep: 0.5, pause: 0.16 },
     turn: { reach: 1.8, reachSpread: 0.7, sec: 0.24, secSpread: 0.6, link: 0.7, centre: 7.6, centreKeep: 0.6, pause: 0.12 },
     nod: { reach: 1.8, reachSpread: 0.7, sec: 0.2, secSpread: 0.65, link: 0.3, centre: 4.6, centreKeep: 0.4, pause: 0.1 },
     // up and down: slow and small (2026-11-30, the owner: too sudden; the stream's quick bob was mostly the ribbons' own swing)
     bob: { reach: 0.025, reachSpread: 0.5, sec: 0.9, secSpread: 0.5, link: 0.4, centre: 0.015, centreKeep: 0.3, pause: 0.3 },
-    sway: { reach: 0.058, reachSpread: 0.6, sec: 0.42, secSpread: 0.9, link: 0.5, centre: 0.05, centreKeep: 0, pause: 0.2 },
-    cornerSec: 0.02,
+    // the whole avatar does not slide across by itself (2026-11-30, the owner: it slid against her bending), only a
+    // little with her lean (slideWithLean). Give it a reach to have it.
+    sway: { reach: 0, reachSpread: 0.6, sec: 0.42, secSpread: 0.9, link: 0.5, centre: 0, centreKeep: 0, pause: 0.2 },
+    // turns rounded over 0.15 s (2026-11-30, the owner: jerky; at 0.02 s she started and stopped at once)
+    cornerSec: 0.15,
     turnWithLean: -0.5,
     tiltWithLean: 1,
+    slideWithLean: 0.003,
     leanTo: { whole: 0, body: 1 },
     quiet: { size: 0.93, slow: 1.15 },
     asleep: { size: 0.3, slow: 1.5 },

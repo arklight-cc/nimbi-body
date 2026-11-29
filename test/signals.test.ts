@@ -156,7 +156,8 @@ describe('the signals', () => {
     expect(acf(lean, 12)).toBeLessThan(0.3); // 0.13 after 1.2 s
     // irregular: most of the time slow, now and then fast (the measured p90 is 4.6 x the median speed)
     const speed = lean.slice(1).map((x, i) => Math.abs(x - lean[i]!) * 10);
-    expect(pct(speed, 0.9) / pct(speed, 0.5)).toBeGreaterThan(3);
+    // (rounded turns, for smoothness, take a little off the quickest: 2.5 is enough to be irregular)
+    expect(pct(speed, 0.9) / pct(speed, 0.5)).toBeGreaterThan(2.5);
     expect(speed.filter((v) => v < 3).length / speed.length).toBeGreaterThan(0.15); // still 0.31 of the time
     // over to the other side and back: each end against the last (-0.52), like the one before it (0.68)
     const e = ends(lean, 3);
@@ -214,8 +215,8 @@ describe('the signals', () => {
     expect(sd(ys)).toBeLessThan(0.05);
     expect(acf(ys, 2)).toBeGreaterThan(0.8); // no sudden drops: much the same 0.2 s later
     const xs = sampled(new Signals(c, mulberry(6)), 600, true, (p) => p.whole.x / 0.15);
-    expect(sd(xs)).toBeGreaterThan(0.05);
-    expect(sd(xs)).toBeLessThan(0.12);
+    const leans = sampled(new Signals(c, mulberry(6)), 600, true, (p) => p.body.roll);
+    xs.forEach((x, i) => expect(x).toBeCloseTo(0.003 * leans[i]!, 9)); // only a little with the lean, the same way
     expect(frames(new Signals(c), 100).every((p) => p.whole.pivot === 0.3)).toBe(true);
     const breaths = still.slice(0, 200).map((p) => p.breath); // 4 s: one breath at 15 a minute
     expect(Math.max(...breaths)).toBeGreaterThan(0.99);
