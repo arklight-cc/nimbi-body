@@ -331,7 +331,7 @@ export class Signals {
     // the whole avatar with her body (larger after talking a while), lifted a little with her voice
     const wm = m.whole;
     const boost = 1 + wm.speaking * this.energy;
-    const whole = { x: wm.x * body.yaw * boost, y: wm.y * body.pitch * boost - wm.bob * this.voice, roll: wm.roll * body.roll * boost };
+    const whole = { x: wm.x * body.yaw * boost, y: wm.y * body.pitch * boost - wm.bob * this.voice, roll: wm.roll * body.roll * boost, pivot: wm.pivot };
     return {
       mouth: awake ? this.mouth : 0,
       expressions,

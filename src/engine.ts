@@ -22,9 +22,10 @@ export interface Pose {
   body: Turn;
   /**
    * The whole avatar in its frame: moved by x and y (of the frame's height; x positive: screen right, y positive:
-   * down) and tilted by roll (degrees, positive: to her left), about the bottom middle of the frame.
+   * down) and tilted by roll (degrees, positive: to her left), about the point pivot of the way down the
+   * frame's middle (0: top, 1: bottom).
    */
-  whole: { x: number; y: number; roll: number };
+  whole: { x: number; y: number; roll: number; pivot: number };
   /** Arms: -1 (down) to 1 (up), 0 resting, each side. */
   arms: { left: number; right: number };
   /** Shoulders raised, 0 to 1. */
