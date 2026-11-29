@@ -363,7 +363,7 @@ export class Signals {
       this.wholeSpeed = ease(this.wholeSpeed, speed, dtMs, 150);
       this.wholeWas = roll;
     }
-    const whole = { x: (wm.x * body.yaw + wm.step.x * stepped) * boost, y: wm.y * body.pitch * boost - wm.bob * this.voice + wm.dip * this.wholeSpeed + hop, roll, pivot: wm.pivot };
+    const whole = { x: (wm.x * body.yaw + wm.step.x * stepped) * boost, y: wm.y * body.pitch * boost - wm.bob * this.voice + wm.dip * this.wholeSpeed + wm.sag * roll * roll + hop, roll, pivot: wm.pivot };
     return {
       mouth: awake ? this.mouth : 0,
       expressions,

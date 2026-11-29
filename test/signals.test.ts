@@ -145,6 +145,11 @@ describe('the signals', () => {
     expect(avg(fast)).toBeGreaterThan(avg(slow) * 3);
   });
 
+  it('tilted out to a side she hangs lower, as on an arc', () => {
+    const s = new Signals(parseConfig({ engine: 'test', model: 'm', motion: { whole: { step: { roll: 5, everySec: [2, 2] }, sag: 0.001 } } }), mulberry(9));
+    for (const p of frames(s, 20_000)) expect(p.whole.y).toBeCloseTo(0.001 * p.whole.roll ** 2, 9);
+  });
+
   it('steps: she moves her weight quickly to a new place and holds it; a stressed word lifts her', () => {
     const s = new Signals(parseConfig({ engine: 'test', model: 'm', motion: { whole: { step: { roll: 5, everySec: [2, 2] }, hop: 0.05 } } }), mulberry(7));
     const ps = frames(s, 20_000);

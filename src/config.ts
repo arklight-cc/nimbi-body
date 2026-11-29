@@ -72,6 +72,7 @@ export interface Motion {
    * makes the tilt and the moves larger after talking a while (x 1 + speaking x energy). All 0: it stays put.
    * It tilts about `pivot` of the way down the frame's middle (0: top, 1: bottom; her waist, say). While it
    * moves across it sinks by `dip` (of the height per degree a second of the tilt), coming up at the ends.
+   * Tilted out to a side it hangs lower, as on an arc: `sag` of the height per degree squared.
    * Steps: every `step.everySec` [min, max] (sooner after talking a while) she moves her weight to a new
    * place, quickly (`step.spring`), and holds it: up to `step.roll` degrees of tilt and `step.x` of the
    * height across (0: no steps). A stressed word may lift her by up to `hop` of the height, settling back.
@@ -84,6 +85,7 @@ export interface Motion {
     speaking: number;
     pivot: number;
     dip: number;
+    sag: number;
     step: { roll: number; x: number; everySec: [number, number]; spring: { hz: number; damping: number } };
     hop: number;
     hopSpring: { hz: number; damping: number };
@@ -165,7 +167,7 @@ export const defaultMotion: Motion = {
   glance: { everySec: [4, 10], chance: 0.5, yaw: [10, 22], holdSec: [1, 3] },
   arms: { drift: 0.1, everySec: 6, beat: 0.3, decayMs: 600, chance: 0.4, minGapMs: 700, spring: { hz: 1.2, damping: 0.8 } },
   shoulders: { breath: 0.2, beat: 0.3 },
-  whole: { roll: 0, x: 0, y: 0, bob: 0, speaking: 0, pivot: 1, dip: 0, step: { roll: 0, x: 0, everySec: [1.5, 4], spring: { hz: 1.6, damping: 0.75 } }, hop: 0, hopSpring: { hz: 2.5, damping: 0.6 } },
+  whole: { roll: 0, x: 0, y: 0, bob: 0, speaking: 0, pivot: 1, dip: 0, sag: 0, step: { roll: 0, x: 0, everySec: [1.5, 4], spring: { hz: 1.6, damping: 0.75 } }, hop: 0, hopSpring: { hz: 2.5, damping: 0.6 } },
   byFeeling: {},
 };
 
