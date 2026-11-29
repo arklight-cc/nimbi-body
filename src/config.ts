@@ -53,6 +53,11 @@ export interface Motion {
      * towards the edges (softly, never past them).
      */
     fill: number;
+    /**
+     * Where the head lingers: 1 is even; higher makes it stay longer facing you and far to a side, and pass
+     * quickly between them (as people look at you, look away, look back), lower makes it hover in between.
+     */
+    poles: number;
   };
   /**
    * Arms (-1 down to 1 up, 0 resting) and shoulders (0 to 1, raised): a little drift of their own (`drift`,
@@ -86,12 +91,6 @@ export interface Motion {
   beats: { yaw: number; pitch: number; roll: number; minGapMs: number; decayMs: number };
   /** Talking a while livens her: how loud she has been over the last `seconds` makes the sway up to 1 + sway times larger. */
   energy: { seconds: number; sway: number };
-  /**
-   * Now and then she faces you: every [min, max] s with chance, for holdSec, the head's drift shrinks to `keep`
-   * of itself (eased in and out over easeMs). Also while the owner speaks (she looks at who talks) and as she
-   * starts speaking.
-   */
-  face: { everySec: [number, number]; chance: number; holdSec: [number, number]; keep: number; easeMs: number };
   /** Now and then, when nobody is talking, she glances aside: head and eyes, every [min, max] s with chance, held for a while. */
   glance: { everySec: [number, number]; chance: number; yaw: [number, number]; holdSec: [number, number] };
   /** By the character's feeling words. */
@@ -125,7 +124,7 @@ export const defaultMotion: Motion = {
   blink: { everySec: [2, 6], closeMs: 60, holdMs: 40, openMs: 100 },
   breath: { perMinute: 15, asleepPerMinute: 10 },
   drowsyLids: 0.5,
-  idle: { sway: 2, swaySec: 5, shift: 2, shiftEverySec: [8, 20], head: 4, headEverySec: [2, 4], headAxes: { yaw: 1, pitch: 0.6, roll: 0.7 }, bodyAxes: { yaw: 0.6, pitch: 0.4, roll: 1 }, fill: 1 },
+  idle: { sway: 2, swaySec: 5, shift: 2, shiftEverySec: [8, 20], head: 4, headEverySec: [2, 4], headAxes: { yaw: 1, pitch: 0.6, roll: 0.7 }, bodyAxes: { yaw: 0.6, pitch: 0.4, roll: 1 }, fill: 1, poles: 1 },
   gaze: { saccadeEverySec: [0.5, 2.5], saccade: 0.08, lookAwayThinking: 0.6, away: 0.5 },
   speaking: { headGain: 6, nodAtBreaks: 0.5 },
   listening: { nodChance: 0.6, nodEverySec: [2, 5], tilt: 3 },
@@ -136,7 +135,6 @@ export const defaultMotion: Motion = {
   beats: { yaw: 6, pitch: 5, roll: 4, minGapMs: 180, decayMs: 250 },
   energy: { seconds: 4, sway: 1.5 },
   glance: { everySec: [4, 10], chance: 0.5, yaw: [10, 22], holdSec: [1, 3] },
-  face: { everySec: [4, 9], chance: 0.5, holdSec: [2, 4], keep: 0.2, easeMs: 500 },
   arms: { drift: 0.1, everySec: 6, beat: 0.3, decayMs: 600 },
   shoulders: { breath: 0.2, beat: 0.3 },
   byFeeling: {},
@@ -179,8 +177,6 @@ export function parseConfig(raw: unknown): BodyConfig {
   range(m.gaze.saccadeEverySec, 'motion.gaze.saccadeEverySec');
   range(m.listening.nodEverySec, 'motion.listening.nodEverySec');
   range(m.glance.everySec, 'motion.glance.everySec');
-  range(m.face.everySec, 'motion.face.everySec');
-  range(m.face.holdSec, 'motion.face.holdSec');
   range(m.glance.holdSec, 'motion.glance.holdSec');
   for (const k of ['head', 'body'] as const) if (!(m.spring[k].hz > 0) || !(m.spring[k].damping > 0)) throw new Error(`motion.spring.${k} wants hz and damping above 0`);
   return cfg;

@@ -141,9 +141,9 @@ describe('the signals', () => {
   });
 
   it('her voice throws the head on stressed words; silence does not', () => {
-    const quiet = new Signals(stillCfg, dice(0.9, 0.2, 0.7));
+    const quiet = new Signals(cfg, dice(0.9, 0.2, 0.7));
     const still = frames(quiet, 2000).map((p) => Math.abs(p.head.yaw) + Math.abs(p.head.roll));
-    const talking = new Signals(stillCfg, dice(0.9, 0.2, 0.7));
+    const talking = new Signals(cfg, dice(0.9, 0.2, 0.7));
     const moved: number[] = [];
     for (let i = 0; i < 30; i++) {
       // syllables: up, down, up (every 60 ms, as speech.level comes)
@@ -194,15 +194,16 @@ describe('the signals', () => {
     expect(typical(2.5)).toBeGreaterThan(typical(1) * 1.4);
   });
 
-  it('faces you now and then, and while they talk: the head’s drift drawn in', () => {
-    const c = (face: object) => parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 20 }, glance: { chance: 0 }, face } });
-    const spread = (s: Signals, ms: number) => Math.max(...frames(s, ms).slice(-100).map((p) => Math.abs(p.head.yaw)));
-    const never = new Signals(c({ chance: 0 }), mulberry(5));
-    const always = new Signals(c({ chance: 1, everySec: [1, 1], holdSec: [60, 60], keep: 0 }), mulberry(5));
-    expect(spread(always, 20_000)).toBeLessThan(spread(never, 20_000) / 3);
-    const listening = new Signals(c({ chance: 0, keep: 0 }), mulberry(5));
-    listening.apply({ name: 'hear.start', data: {} });
-    expect(spread(listening, 20_000)).toBeLessThan(2);
+  it('poles: the head lingers facing you and far out, and passes quickly between', () => {
+    const share = (poles: number) => {
+      const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 20, fill: 2.5, poles }, glance: { chance: 0 } } });
+      const yaws = frames(new Signals(c, mulberry(11)), 120_000).map((p) => Math.abs(p.head.yaw) / 20);
+      return { centre: yaws.filter((y) => y < 0.15).length / yaws.length, middle: yaws.filter((y) => y > 0.3 && y < 0.7).length / yaws.length };
+    };
+    const even = share(1);
+    const polar = share(3);
+    expect(polar.centre).toBeGreaterThan(even.centre * 1.5);
+    expect(polar.middle).toBeLessThan(even.middle);
   });
 
   it('stops thinking by itself after a while', () => {
