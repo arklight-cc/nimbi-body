@@ -102,26 +102,35 @@ describe('the signals', () => {
     expect(run(s, 20).state).toBe('away');
   });
 
-  it('holds a pose and changes it now and then: eased in and out, never past where it goes; breathing goes round', () => {
+  it('flows from pose to pose: always moving, never snapping, never past the pose; breathing goes round', () => {
     const c = parseConfig({ engine: 'test', model: 'm', motion: { pose: { drift: 0 }, glance: { chance: 0 } } });
     const poses = frames(new Signals(c, mulberry(4)), 60_000);
     const rolls = poses.map((p) => p.head.roll);
     // quiet: within 0.6 of the furthest pose (12 degrees)
     expect(Math.max(...rolls.map(Math.abs))).toBeLessThanOrEqual(12 * 0.6 + 1e-9);
     expect(Math.max(...rolls) - Math.min(...rolls)).toBeGreaterThan(3);
-    // held between changes: most frames do not move at all
-    const held = rolls.slice(1).filter((r, i) => Math.abs(r - rolls[i]!) < 1e-6).length;
-    expect(held / rolls.length).toBeGreaterThan(0.6);
-    // and no jumps: under 2 degrees a frame (a full swing across in 0.3 s at most)
-    expect(Math.max(...rolls.slice(1).map((r, i) => Math.abs(r - rolls[i]!)))).toBeLessThan(2);
+    // always on the way somewhere: hardly a frame without movement
+    const d = rolls.slice(1).map((r, i) => r - rolls[i]!);
+    expect(d.filter((x) => Math.abs(x) > 1e-4).length / d.length).toBeGreaterThan(0.9);
+    // no snaps: small steps a frame, and the speed changes gently
+    expect(Math.max(...d.map(Math.abs))).toBeLessThan(0.6);
+    expect(Math.max(...d.slice(1).map((x, i) => Math.abs(x - d[i]!)))).toBeLessThan(0.1);
     const breaths = poses.slice(0, 200).map((p) => p.breath); // 4 s: one breath at 15 a minute
     expect(Math.max(...breaths)).toBeGreaterThan(0.99);
     expect(Math.min(...breaths)).toBeLessThan(0.01);
   });
 
+  it('critically damped: on its way to one place it never goes past it', () => {
+    const sp = new Spring();
+    const path = Array.from({ length: 200 }, () => sp.step(10, 20, 0.9, 1));
+    expect(Math.max(...path)).toBeLessThanOrEqual(10);
+    expect(path[35]!).toBeGreaterThan(9); // about 0.7 s
+  });
+
   it('while she speaks the poses change more often and go further; the body leans the same way, less', () => {
     const c = parseConfig({ engine: 'test', model: 'm', motion: { pose: { drift: 0, centre: 0 }, beats: { yaw: 0, pitch: 0, roll: 0 }, glance: { chance: 0 }, speaking: { headGain: 0, nodAtBreaks: 0 } } });
-    const changes = (ps: Pose[]) => ps.slice(1).filter((p, i) => Math.abs(p.head.roll - ps[i]!.head.roll) > 1e-6 && Math.abs(ps[i]!.head.roll - (ps[i - 1] ?? ps[i]!).head.roll) < 1e-6).length;
+    // turning points of the head's tilt
+    const changes = (ps: Pose[]) => ps.slice(2).filter((p, i) => (p.head.roll - ps[i + 1]!.head.roll) * (ps[i + 1]!.head.roll - ps[i]!.head.roll) < 0).length;
     const quiet = frames(new Signals(c, mulberry(5)), 30_000);
     const talking = new Signals(c, mulberry(5));
     const loud: Pose[] = [];
@@ -185,10 +194,10 @@ describe('the signals', () => {
     expect(path.at(-1)!).toBeCloseTo(10, 1);
   });
 
-  it('her voice throws the head on stressed words; silence does not', () => {
-    const quiet = new Signals(cfg, dice(0.9, 0.2, 0.7));
+  it('her voice nudges the head on stressed words; silence does not', () => {
+    const quiet = new Signals(stillCfg, dice(0.9, 0.2, 0.7));
     const still = frames(quiet, 2000).map((p) => Math.abs(p.head.yaw) + Math.abs(p.head.roll));
-    const talking = new Signals(cfg, dice(0.9, 0.2, 0.7));
+    const talking = new Signals(stillCfg, dice(0.9, 0.2, 0.7));
     const moved: number[] = [];
     for (let i = 0; i < 30; i++) {
       // syllables: up, down, up (every 60 ms, as speech.level comes)

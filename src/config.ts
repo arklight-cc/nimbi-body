@@ -34,23 +34,23 @@ export interface Motion {
   /** How closed the lids rest when drowsy (0 to 1). */
   drowsyLids: number;
   /**
-   * Poses (2026-11-29, from clips of an AI VTuber looked at frame by frame): she holds a pose of the head and
-   * changes it now and then, eased in and out (no swinging past), then holds it with a little `drift`
-   * (degrees). `everySec`: seconds between changes [min, max] while she speaks, listens, or nobody talks;
-   * `moveSec`: how long a change takes. `head`: the furthest pose (degrees), all of it while she speaks,
+   * Poses (2026-11-29, from clips of an AI VTuber looked at frame by frame): the head is always on its way to a
+   * pose, never swinging past (`hz`: how quickly it gets there; about 0.9 takes some 0.7 s), and a new pose
+   * comes every `everySec` [min, max] seconds while she speaks, listens, or nobody talks, so she flows from
+   * one to the next; a little `drift` (degrees) on top. `head`: the furthest pose (degrees), all of it while she speaks,
    * `quiet` of it when nobody talks (listening: halfway). `centre`: the chance a new pose faces you nearly
    * straight; `flip`: the chance a tilt goes to the other side. The body leans the same way, `body` of the
-   * head's turn, taking `bodySlower` times as long.
+   * head's turn, more slowly (`bodyHz`).
    */
   pose: {
     everySec: { speaking: [number, number]; listening: [number, number]; quiet: [number, number] };
-    moveSec: [number, number];
+    hz: number;
     head: { yaw: number; pitch: number; roll: number };
     quiet: number;
     centre: number;
     flip: number;
     body: { yaw: number; pitch: number; roll: number };
-    bodySlower: number;
+    bodyHz: number;
     drift: number;
   };
   /**
@@ -123,14 +123,14 @@ export const defaultMotion: Motion = {
   breath: { perMinute: 15, asleepPerMinute: 10 },
   drowsyLids: 0.5,
   pose: {
-    everySec: { speaking: [0.6, 1.6], listening: [0.8, 2], quiet: [1, 2.5] },
-    moveSec: [0.3, 0.6],
+    everySec: { speaking: [0.5, 1.3], listening: [0.7, 1.6], quiet: [0.8, 1.9] },
+    hz: 0.9,
     head: { yaw: 10, pitch: 5, roll: 12 },
     quiet: 0.6,
     centre: 0.3,
     flip: 0.75,
     body: { yaw: 0.3, pitch: 0.3, roll: 0.35 },
-    bodySlower: 1.5,
+    bodyHz: 0.6,
     drift: 1.5,
   },
   gaze: { saccadeEverySec: [0.5, 2.5], saccade: 0.08, lookAwayThinking: 0.6, away: 0.5, contact: 0, contactDeg: 30 },
@@ -184,6 +184,6 @@ export function parseConfig(raw: unknown): BodyConfig {
   range(m.glance.everySec, 'motion.glance.everySec');
   range(m.glance.holdSec, 'motion.glance.holdSec');
   for (const k of ['speaking', 'listening', 'quiet'] as const) range(m.pose.everySec[k], `motion.pose.everySec.${k}`);
-  range(m.pose.moveSec, 'motion.pose.moveSec');
+  if (!(m.pose.hz > 0) || !(m.pose.bodyHz > 0)) throw new Error('motion.pose wants hz and bodyHz above 0');
   return cfg;
 }

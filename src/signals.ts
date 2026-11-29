@@ -1,11 +1,12 @@
 /**
  * From the window's events to a pose, frame by frame, by the settings' `motion` (no model format here).
  *
- * How she moves (rebuilt 2026-11-29 from clips of an AI VTuber looked at frame by frame): she holds a pose of
- * the head (a tilt, a turn), and now and then changes it, quickly but smoothly (eased in and out, no swinging
- * past), then holds the new one with only a little drift. While she talks the changes come every second or so
- * and are larger; listening and quiet, fewer and smaller. The body leans the same way, less and a little later;
- * the whole avatar follows the body a little. On top of that, smaller things with reasons:
+ * How she moves (rebuilt 2026-11-29 from clips of an AI VTuber looked at frame by frame): the head is always on
+ * its way to a pose (a tilt, a turn), and a new pose comes every second or so, before or as she gets there, so
+ * she flows from one to the next without stopping and without swinging past (critically damped: every frame
+ * a little different, no snaps). While she talks the poses are larger and come sooner; quiet, about six tenths.
+ * The body leans the same way, less and slower; the whole avatar follows the body a little. On top of that,
+ * smaller things with reasons:
  * - the mouth follows speech.level (quick to open, slower to close);
  * - a stressed word nods the head a little; at the end of a sentence a nod now and then;
  * - the expression fades to the feeling's look, and a feeling changes the manner too (larger, turned away,
@@ -25,10 +26,7 @@ const clamp = (v: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
 const STATES: readonly BodyState[] = ['awake', 'drowsy', 'asleep', 'away'];
 /** Eases a value towards a target with a time constant (ms). */
 const ease = (v: number, target: number, dtMs: number, ms: number) => v + (target - v) * (1 - Math.exp(-dtMs / Math.max(1, ms)));
-/** Eased in and out, 0 to 1 (minimum jerk: how a hand or a head moves from one place to another). */
-const smooth = (s: number) => (s <= 0 ? 0 : s >= 1 ? 1 : s * s * s * (s * (s * 6 - 15) + 10));
 const ZERO: Turn = { yaw: 0, pitch: 0, roll: 0 };
-const mix = (a: Turn, b: Turn, k: number): Turn => ({ yaw: a.yaw + (b.yaw - a.yaw) * k, pitch: a.pitch + (b.pitch - a.pitch) * k, roll: a.roll + (b.roll - a.roll) * k });
 const plus = (...ts: Turn[]): Turn => ts.reduce((s, t) => ({ yaw: s.yaw + t.yaw, pitch: s.pitch + t.pitch, roll: s.roll + t.roll }), ZERO);
 
 /** A damped spring towards a target: it overshoots and settles (damping below 1). */
@@ -78,20 +76,17 @@ export class Noise {
   }
 }
 
-/** A turn moving from one held pose to the next: eased in and out over `ms`, then held. */
-class Move {
-  from: Turn = ZERO;
+/** A turn always on its way to a pose: critically damped, so it never swings past and never snaps. */
+class Follow {
   to: Turn = ZERO;
-  at = 0;
-  ms = 1;
-  value(now: number): Turn {
-    return mix(this.from, this.to, smooth((now - this.at) / this.ms));
-  }
-  go(now: number, to: Turn, ms: number): void {
-    this.from = this.value(now);
-    this.to = to;
-    this.at = now;
-    this.ms = Math.max(1, ms);
+  /** The pose itself eased in first, so even the start of a move is gentle (no kick when a new pose comes). */
+  private aim: Turn = ZERO;
+  private readonly s = { yaw: new Spring(), pitch: new Spring(), roll: new Spring() };
+  step(dtMs: number, hz: number): Turn {
+    const ms = 1000 / (2 * Math.PI * hz);
+    this.aim = { yaw: ease(this.aim.yaw, this.to.yaw, dtMs, ms), pitch: ease(this.aim.pitch, this.to.pitch, dtMs, ms), roll: ease(this.aim.roll, this.to.roll, dtMs, ms) };
+    const k = hz * 1.6;
+    return { yaw: this.s.yaw.step(this.aim.yaw, dtMs, k, 1), pitch: this.s.pitch.step(this.aim.pitch, dtMs, k, 1), roll: this.s.roll.step(this.aim.roll, dtMs, k, 1) };
   }
 }
 
@@ -145,13 +140,13 @@ export class Signals {
   private lastBeat = -1e9;
   /** A glance aside: until when; and when to think of the next one. */
   private glance = { until: 0, next: 0 };
-  /** The held poses of head and body, and when the next change comes. */
-  private readonly headMove = new Move();
-  private readonly bodyMove = new Move();
+  /** Head and body on their way to the pose, and when the next pose comes. */
+  private readonly headMove = new Follow();
+  private readonly bodyMove = new Follow();
   private nextPose = 0;
   /** The side of the last tilt (the next one mostly goes to the other). */
   private side = 1;
-  /** A little drift while holding a pose. */
+  /** A little drift on top, so even near a pose she is never still. */
   private readonly drift: { yaw: Noise; pitch: Noise; roll: Noise };
   /** Things that come and go eased, not jumped: the listening tilt, the feeling's head, sleepiness. */
   private held: Turn = ZERO;
@@ -306,8 +301,8 @@ export class Signals {
     const g = (k: keyof Turn) => ease(this.glanceNow[k], gTo[k], dtMs, this.glanceEase);
     this.glanceNow = { yaw: g('yaw'), pitch: g('pitch'), roll: g('roll') };
     const voiceUp: Turn = { yaw: 0, pitch: -this.voice * m.speaking.headGain * 0.3, roll: 0 };
-    const head = plus(this.headMove.value(this.now), drift, this.held, this.beat, this.glanceNow, { yaw: 0, pitch: nod, roll: 0 }, voiceUp);
-    const body = plus(this.bodyMove.value(this.now), { yaw: drift.yaw * 0.3, pitch: drift.pitch * 0.3, roll: drift.roll * 0.3 }, { yaw: (fm.turn ?? 0) * 0.2, pitch: 0, roll: 0 });
+    const head = plus(this.headMove.step(dtMs, pm.hz), drift, this.held, this.beat, this.glanceNow, { yaw: 0, pitch: nod, roll: 0 }, voiceUp);
+    const body = plus(this.bodyMove.step(dtMs, pm.bodyHz), { yaw: drift.yaw * 0.3, pitch: drift.pitch * 0.3, roll: drift.roll * 0.3 }, { yaw: (fm.turn ?? 0) * 0.2, pitch: 0, roll: 0 });
 
     // arms and shoulders: their own drift, the swing of the beats, the shoulders with each breath
     const armFade = Math.exp(-dtMs / Math.max(1, m.arms.decayMs));
@@ -351,7 +346,7 @@ export class Signals {
     };
   }
 
-  /** A new pose of the head (and the body after it): larger and sooner while she talks, a tilt mostly to the other side. */
+  /** A new pose for the head (and the body after it): larger and sooner while she talks, a tilt mostly to the other side. */
   private newPose(awake: boolean, amp: number, tempo: number) {
     const pm = this.cfg.motion.pose;
     const speaking = this.level > 0 || this.voice > 0.01;
@@ -370,10 +365,9 @@ export class Signals {
         roll: this.side * far * pm.head.roll * size,
       };
     }
-    const ms = this.gap(pm.moveSec);
-    this.headMove.go(this.now, to, ms);
-    this.bodyMove.go(this.now, { yaw: to.yaw * pm.body.yaw, pitch: to.pitch * pm.body.pitch, roll: to.roll * pm.body.roll }, ms * pm.bodySlower);
-    this.nextPose = this.now + ms + this.gap(pm.everySec[mode]) / tempo;
+    this.headMove.to = to;
+    this.bodyMove.to = { yaw: to.yaw * pm.body.yaw, pitch: to.pitch * pm.body.pitch, roll: to.roll * pm.body.roll };
+    this.nextPose = this.now + this.gap(pm.everySec[mode]) / tempo;
   }
 
   /** A stressed word: a small nudge of the head, mostly down, more the louder (and the livelier her feeling). */
