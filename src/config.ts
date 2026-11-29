@@ -63,7 +63,7 @@ export interface Motion {
    * Arms (-1 down to 1 up, 0 resting) and shoulders (0 to 1, raised): a little drift of their own (`drift`,
    * a turn about every `everySec`), a swing with each stressed word (`beat`), the shoulders with each breath.
    */
-  arms: { drift: number; everySec: number; beat: number; decayMs: number };
+  arms: { drift: number; everySec: number; beat: number; decayMs: number; chance: number; minGapMs: number; spring: { hz: number; damping: number } };
   shoulders: { breath: number; beat: number };
   /**
    * The eyes jump (saccades) every [min, max] seconds by up to `saccade` (of the way to the edge); while she
@@ -140,7 +140,7 @@ export const defaultMotion: Motion = {
   beats: { yaw: 6, pitch: 5, roll: 4, minGapMs: 180, decayMs: 250 },
   energy: { seconds: 4, sway: 1.5 },
   glance: { everySec: [4, 10], chance: 0.5, yaw: [10, 22], holdSec: [1, 3] },
-  arms: { drift: 0.1, everySec: 6, beat: 0.3, decayMs: 600 },
+  arms: { drift: 0.1, everySec: 6, beat: 0.3, decayMs: 600, chance: 0.4, minGapMs: 700, spring: { hz: 1.2, damping: 0.8 } },
   shoulders: { breath: 0.2, beat: 0.3 },
   byFeeling: {},
 };

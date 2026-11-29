@@ -127,6 +127,9 @@ export class Signals {
   private readonly armDrift: { left: Noise; right: Noise };
   /** The arms' swing from the last beats, dying away. */
   private armBeat = { left: 0, right: 0, shoulders: 0 };
+  private lastArmBeat = -1e9;
+  /** Arms and shoulders move as soft springs (no jumps: 2026-11-29, the owner: they jittered as she spoke). */
+  private readonly armSpring = { left: new Spring(), right: new Spring(), shoulders: new Spring() };
   /** A glance's turn, eased in and out (not jumped), each at its own pace. */
   private glanceNow: Turn = { yaw: 0, pitch: 0, roll: 0 };
   private glanceTo: Turn = { yaw: 0, pitch: 0, roll: 0 };
@@ -276,7 +279,13 @@ export class Signals {
     const armFade = Math.exp(-dtMs / Math.max(1, m.arms.decayMs));
     this.armBeat = { left: this.armBeat.left * armFade, right: this.armBeat.right * armFade, shoulders: this.armBeat.shoulders * armFade };
     const armSide = (n: Noise, b: number) => clamp(m.arms.drift * still * fill(n.step(swayDt, m.arms.everySec)) + b, -1, 1);
-    const arms = { left: armSide(this.armDrift.left, this.armBeat.left), right: armSide(this.armDrift.right, this.armBeat.right) };
+    const as = m.arms.spring;
+    const arms = {
+      left: clamp(this.armSpring.left.step(armSide(this.armDrift.left, this.armBeat.left), dtMs, as.hz, as.damping), -1, 1),
+      right: clamp(this.armSpring.right.step(armSide(this.armDrift.right, this.armBeat.right), dtMs, as.hz, as.damping), -1, 1),
+    };
+    const shoulderGoal = m.shoulders.breath * (this.state === 'asleep' ? 0.5 : 1) * Math.max(0, breath - 0.5) * 2 + this.armBeat.shoulders;
+    const shoulders = clamp(this.armSpring.shoulders.step(shoulderGoal, dtMs, as.hz, as.damping));
     // a glance eased in and out over a few hundred ms
     const gTo = this.now < this.glance.until ? this.glanceTo : { yaw: 0, pitch: 0, roll: 0 };
     const g = (k: keyof Turn) => ease(this.glanceNow[k], gTo[k], dtMs, this.glanceEase);
@@ -315,7 +324,7 @@ export class Signals {
       head,
       body,
       arms: awake ? arms : { left: 0, right: 0 },
-      shoulders: clamp(m.shoulders.breath * (this.state === 'asleep' ? 0.5 : 1) * Math.max(0, breath - 0.5) * 2 + this.armBeat.shoulders),
+      shoulders,
       breath,
       state: this.state,
       listening: this.listening,
@@ -337,8 +346,12 @@ export class Signals {
       pitch: this.beat.pitch + (0.3 + 0.7 * this.rnd()) * b.pitch * k,
       roll: this.beat.roll + (this.rnd() * 2 - 1) * b.roll * k,
     };
-    // the arms swing with it, now one, now the other, now both; the shoulders lift a little
-    const a = this.cfg.motion.arms.beat * k;
+    // the arms swing with some of the stronger words only (not every syllable), now one, now the other, now
+    // both; the shoulders lift a little
+    const am = this.cfg.motion.arms;
+    if (this.now - this.lastArmBeat < am.minGapMs || this.rnd() >= am.chance) return;
+    this.lastArmBeat = this.now;
+    const a = am.beat * k;
     const which = this.rnd();
     this.armBeat = {
       left: clamp(this.armBeat.left + (which < 0.66 ? a * (0.5 + 0.5 * this.rnd()) : 0), -1, 1),

@@ -173,17 +173,23 @@ describe('the signals', () => {
     expect(run(s, 2000).head.yaw).toBeLessThan(-10);
   });
 
-  it('arms swing with stressed words; shoulders rise with each breath; fill pushes the drift out', () => {
-    const s = new Signals(stillCfg, dice(0.2, 0.9, 0.5));
+  it('arms swing with stressed words, smoothly (no jumps); shoulders rise with each breath; fill pushes the drift out', () => {
+    const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 0, sway: 0, shift: 0 }, arms: { drift: 0, beat: 0.8, chance: 1, minGapMs: 0 } } });
+    const s = new Signals(c, dice(0.2, 0.9, 0.5));
     let maxArm = 0;
-    for (let i = 0; i < 20; i++) {
+    let maxStep = 0;
+    let last = 0;
+    for (let i = 0; i < 40; i++) {
       s.apply({ name: 'speech.level', data: { level: i % 2 ? 0.25 : 0.05 } });
       for (let t = 0; t < 60; t += 20) {
         const p = s.tick(20);
         maxArm = Math.max(maxArm, p.arms.left, p.arms.right);
+        maxStep = Math.max(maxStep, Math.abs(p.arms.left - last));
+        last = p.arms.left;
       }
     }
     expect(maxArm).toBeGreaterThan(0.2);
+    expect(maxStep).toBeLessThan(0.08); // per 20 ms frame: no jolts
     const breathing = frames(new Signals(stillCfg), 4000).map((p) => p.shoulders);
     expect(Math.max(...breathing)).toBeGreaterThan(0.15);
     const typical = (fill: number) => {
