@@ -4,11 +4,13 @@
  * the same manner, copy `motion`. The token is never in it (the file may be passed on): it is given at start.
  */
 
+import type { SwingSettings } from './swing.ts';
+
 export type FeelingLook = { expression: string; weight?: number };
 
 /** How a feeling changes the movement (on top of the rest). */
 export type FeelingMotion = {
-  /** The swaying x this. */
+  /** How far she swings x this. */
   sway?: number;
   /** The head lowered (degrees; negative: raised). */
   headDown?: number;
@@ -16,9 +18,9 @@ export type FeelingMotion = {
   tilt?: number;
   /** The head turned away (degrees; to her left positive), as when sulking. */
   turn?: number;
-  /** Beats with her voice x this (bouncier when glad). */
+  /** The arms' swing with her voice x this (livelier when glad). */
   lively?: number;
-  /** The sway's speed x this. */
+  /** How quickly she swings x this. */
   tempo?: number;
 };
 
@@ -34,30 +36,26 @@ export interface Motion {
   /** How closed the lids rest when drowsy (0 to 1). */
   drowsyLids: number;
   /**
-   * Standing still is not still, and never like a pendulum: the body sways irregularly (degrees; about a turn
-   * each swaySec), leans with her weight (degrees; a turn about every shiftEverySec), and the head drifts on every
-   * axis (degrees; a turn about every headEverySec). All smooth noise, livelier after talking a while.
+   * How she moves, measured (2026-11-29) from a stream of an AI VTuber the owner chose, every 0.1 s over ten
+   * minutes on the stream's fixed frame: six axes, each swinging back and forth across a middle that drifts,
+   * each swing its own size and length, at a nearly even speed, now and then a moment's pause (src/swing.ts).
+   * `lean`: the whole upper body turned about a point at her chest (degrees; the whole avatar, about
+   * `whole.pivot`); `neck`: the head's own tilt on top of it; `turn` and `nod`: the head's turn and nod
+   * (degrees); `bob` and `sway`: the whole avatar up and down and across (head widths, `whole.headWidth`).
+   * `turnWithLean`: the face turns this x the lean as well (measured against it). `cornerSec` rounds the turns.
+   * Quiet she swings nearly as much as talking (`quiet`: size and slowness), asleep much less.
    */
-  idle: {
-    sway: number;
-    swaySec: number;
-    shift: number;
-    shiftEverySec: [number, number];
-    head: number;
-    headEverySec: [number, number];
-    /** How much of `head` each axis of the head's drift gets, and of `sway` each axis of the body's. */
-    headAxes: { yaw: number; pitch: number; roll: number };
-    bodyAxes: { yaw: number; pitch: number; roll: number };
-    /**
-     * How fully the drift fills its range: 1 is plain noise (mostly about a third of it); higher pushes it out
-     * towards the edges (softly, never past them).
-     */
-    fill: number;
-    /**
-     * Where the head lingers: 1 is even; higher makes it stay longer facing you and far to a side, and pass
-     * quickly between them (as people look at you, look away, look back), lower makes it hover in between.
-     */
-    poles: number;
+  swing: {
+    lean: SwingSettings;
+    neck: SwingSettings;
+    turn: SwingSettings;
+    nod: SwingSettings;
+    bob: SwingSettings;
+    sway: SwingSettings;
+    cornerSec: number;
+    turnWithLean: number;
+    quiet: { size: number; slow: number };
+    asleep: { size: number; slow: number };
   };
   /**
    * Arms (-1 down to 1 up, 0 resting) and shoulders (0 to 1, raised): a little drift of their own (`drift`,
@@ -66,14 +64,11 @@ export interface Motion {
   arms: { drift: number; everySec: number; beat: number; decayMs: number; chance: number; minGapMs: number; spring: { hz: number; damping: number } };
   shoulders: { breath: number; beat: number };
   /**
-   * The whole avatar moves in its frame with her body, as a person on camera does: tilted by `roll` x the
-   * body's tilt, moved sideways by `x` (of the frame's height per degree of the body's turn) and up and down by
-   * `y` (per degree of the body's lean forward), lifted by `bob` (of the height) with her voice; `speaking`
-   * makes the tilt and the moves larger after talking a while (x 1 + speaking x energy). All 0: it stays put.
-   * It tilts about `pivot` of the way down the frame's middle (0: top, 1: bottom; her waist, say). While it
-   * moves across it sinks by `dip` (of the height per degree a second of the tilt), coming up at the ends.
+   * The whole avatar in its frame: it turns about `pivot` of the way down the frame's middle (0: top, 1:
+   * bottom; at her chest, where the measured lean turns), and `headWidth` is her head's width as a share of the
+   * frame's height (for `bob` and `sway`; 0: the whole avatar does not move up, down or across).
    */
-  whole: { roll: number; x: number; y: number; bob: number; speaking: number; pivot: number; dip: number };
+  whole: { pivot: number; headWidth: number };
   /**
    * The eyes jump (saccades) every [min, max] seconds by up to `saccade` (of the way to the edge); while she
    * thinks (after the owner finished, before she speaks) she looks away with chance lookAwayThinking, by `away`.
@@ -84,8 +79,6 @@ export interface Motion {
    * aside or while thinking.
    */
   gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; contactDeg: number };
-  /** Speaking: the head moves with her voice (degrees at full level), and nods at the end of a sentence with chance. */
-  speaking: { headGain: number; nodAtBreaks: number };
   /** Listening: a nod when they stop with chance nodChance, and now and then while they go on; the head tilted. */
   listening: { nodChance: number; nodEverySec: [number, number]; tilt: number };
   /** A nod: how deep (degrees) and how long (ms). */
@@ -93,20 +86,6 @@ export interface Motion {
   /** The head lowered when drowsy and asleep (degrees). */
   drowsyHeadDown: number;
   asleepHeadDown: number;
-  /**
-   * Head and body move as springs: they swing past where they are going and settle (hz: how quick; damping:
-   * below 1 overshoots, lower swings more). This is what makes movement look alive rather than slid into place.
-   */
-  spring: { head: { hz: number; damping: number }; body: { hz: number; damping: number } };
-  /**
-   * Beats with her voice: each rise in her voice (a stressed word) throws the head a little, more the louder
-   * (degrees at full level, any direction for yaw and roll, mostly down for pitch); at most one each minGapMs.
-   */
-  beats: { yaw: number; pitch: number; roll: number; minGapMs: number; decayMs: number };
-  /** Talking a while livens her: how loud she has been over the last `seconds` makes the sway up to 1 + sway times larger. */
-  energy: { seconds: number; sway: number };
-  /** Now and then, when nobody is talking, she glances aside: head and eyes, every [min, max] s with chance, held for a while. */
-  glance: { everySec: [number, number]; chance: number; yaw: [number, number]; holdSec: [number, number] };
   /** By the character's feeling words. */
   byFeeling: Record<string, FeelingMotion>;
 }
@@ -138,20 +117,27 @@ export const defaultMotion: Motion = {
   blink: { everySec: [2, 6], closeMs: 60, holdMs: 40, openMs: 100 },
   breath: { perMinute: 15, asleepPerMinute: 10 },
   drowsyLids: 0.5,
-  idle: { sway: 2, swaySec: 5, shift: 2, shiftEverySec: [8, 20], head: 4, headEverySec: [2, 4], headAxes: { yaw: 1, pitch: 0.6, roll: 0.7 }, bodyAxes: { yaw: 0.6, pitch: 0.4, roll: 1 }, fill: 1, poles: 1 },
+  // measured on the reference stream (see swing above); the generator's settings that give back its numbers
+  swing: {
+    lean: { reach: 4.4, reachSpread: 0.6, sec: 0.45, secSpread: 0.9, link: 0.6, centre: 3.8, centreKeep: 0.2, pause: 0.22 },
+    neck: { reach: 2.7, reachSpread: 0.65, sec: 0.32, secSpread: 0.9, link: 0.6, centre: 3.1, centreKeep: 0.5, pause: 0.16 },
+    turn: { reach: 1.8, reachSpread: 0.7, sec: 0.24, secSpread: 0.6, link: 0.7, centre: 7.6, centreKeep: 0.6, pause: 0.12 },
+    nod: { reach: 1.8, reachSpread: 0.7, sec: 0.2, secSpread: 0.65, link: 0.3, centre: 4.6, centreKeep: 0.4, pause: 0.1 },
+    bob: { reach: 0.062, reachSpread: 0.65, sec: 0.17, secSpread: 0.75, link: 0.4, centre: 0.035, centreKeep: 0, pause: 0.15 },
+    sway: { reach: 0.058, reachSpread: 0.6, sec: 0.42, secSpread: 0.9, link: 0.5, centre: 0.05, centreKeep: 0, pause: 0.2 },
+    cornerSec: 0.02,
+    turnWithLean: -0.5,
+    quiet: { size: 0.93, slow: 1.15 },
+    asleep: { size: 0.3, slow: 1.5 },
+  },
   gaze: { saccadeEverySec: [0.5, 2.5], saccade: 0.08, lookAwayThinking: 0.6, away: 0.5, contact: 0, contactDeg: 30 },
-  speaking: { headGain: 6, nodAtBreaks: 0.5 },
   listening: { nodChance: 0.6, nodEverySec: [2, 5], tilt: 3 },
   nod: { deg: 8, ms: 450 },
   drowsyHeadDown: 6,
   asleepHeadDown: 15,
-  spring: { head: { hz: 1.6, damping: 0.55 }, body: { hz: 1, damping: 0.6 } },
-  beats: { yaw: 6, pitch: 5, roll: 4, minGapMs: 180, decayMs: 250 },
-  energy: { seconds: 4, sway: 1.5 },
-  glance: { everySec: [4, 10], chance: 0.5, yaw: [10, 22], holdSec: [1, 3] },
   arms: { drift: 0.1, everySec: 6, beat: 0.3, decayMs: 600, chance: 0.4, minGapMs: 700, spring: { hz: 1.2, damping: 0.8 } },
   shoulders: { breath: 0.2, beat: 0.3 },
-  whole: { roll: 0, x: 0, y: 0, bob: 0, speaking: 0, pivot: 1, dip: 0 },
+  whole: { pivot: 1, headWidth: 0 },
   byFeeling: {},
 };
 
@@ -187,12 +173,13 @@ export function parseConfig(raw: unknown): BodyConfig {
   for (const [f, look] of Object.entries(cfg.feelings)) if (!isObj(look) || typeof look.expression !== 'string') throw new Error(`feelings.${f} wants { "expression": "<the model's name>" }`);
   const m = cfg.motion;
   range(m.blink.everySec, 'motion.blink.everySec');
-  range(m.idle.shiftEverySec, 'motion.idle.shiftEverySec');
-  range(m.idle.headEverySec, 'motion.idle.headEverySec');
   range(m.gaze.saccadeEverySec, 'motion.gaze.saccadeEverySec');
   range(m.listening.nodEverySec, 'motion.listening.nodEverySec');
-  range(m.glance.everySec, 'motion.glance.everySec');
-  range(m.glance.holdSec, 'motion.glance.holdSec');
-  for (const k of ['head', 'body'] as const) if (!(m.spring[k].hz > 0) || !(m.spring[k].damping > 0)) throw new Error(`motion.spring.${k} wants hz and damping above 0`);
+  for (const k of ['lean', 'neck', 'turn', 'nod', 'bob', 'sway'] as const) {
+    const w = m.swing[k];
+    for (const f of ['reach', 'reachSpread', 'sec', 'secSpread', 'link', 'centre', 'centreKeep', 'pause'] as const) if (typeof w[f] !== 'number' || !(w[f] >= 0)) throw new Error(`motion.swing.${k}.${f} wants a number, 0 or more`);
+    if (!(w.sec > 0)) throw new Error(`motion.swing.${k}.sec wants seconds above 0`);
+  }
+  if (!(m.swing.cornerSec > 0)) throw new Error('motion.swing.cornerSec wants seconds above 0');
   return cfg;
 }

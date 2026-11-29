@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseConfig, Signals, Spring, type Pose } from '../src/index.ts';
+import { parseConfig, Signals, Spring, Swing, type Pose } from '../src/index.ts';
 
 const cfg = parseConfig({
   engine: 'test',
@@ -9,8 +9,50 @@ const cfg = parseConfig({
   motion: { blink: { everySec: [2, 2] }, byFeeling: { deflated: { headDown: 10 } } },
 });
 
-/** The same without the head's and body's own drift, to see one movement alone. */
-const stillCfg = parseConfig({ engine: 'test', model: 'm', motion: { idle: { head: 0, sway: 0, shift: 0 }, byFeeling: { deflated: { headDown: 10 } } } });
+/** No swings: to see one movement alone. */
+const noSwing = Object.fromEntries(['lean', 'neck', 'turn', 'nod', 'bob', 'sway'].map((k) => [k, { reach: 0, centre: 0 }]));
+const stillCfg = parseConfig({ engine: 'test', model: 'm', motion: { swing: noSwing, byFeeling: { deflated: { headDown: 10 } } } });
+
+/** Every 0.1 s of a long run, as the stream was measured; talking (her voice on) or quiet. */
+const sampled = (s: Signals, sec: number, talking: boolean, pick: (p: Pose) => number) => {
+  const out: number[] = [];
+  for (let f = 0; f < sec * 50; f++) {
+    if (talking && f % 3 === 0) s.apply({ name: 'speech.level', data: { level: 0.2 } });
+    const p = s.tick(20);
+    if (f % 5 === 4) out.push(pick(p));
+  }
+  return out;
+};
+const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+const sd = (v: number[]) => Math.sqrt(mean(v.map((x) => (x - mean(v)) ** 2)));
+const acf = (v: number[], lag: number) => {
+  const m = mean(v);
+  let num = 0;
+  for (let i = 0; i + lag < v.length; i++) num += (v[i]! - m) * (v[i + lag]! - m);
+  return num / (v.length - lag) / sd(v) ** 2;
+};
+const pct = (v: number[], p: number) => [...v].sort((a, b) => a - b)[Math.floor(p * (v.length - 1))]!;
+/** Turning points that go at least min the other way. */
+const ends = (v: number[], min: number) => {
+  const out: number[] = [];
+  let ext = v[0]!;
+  let dir = 0;
+  for (const x of v.slice(1)) {
+    if (dir >= 0 && x > ext) {
+      ext = x;
+      dir = 1;
+    } else if (dir <= 0 && x < ext) {
+      ext = x;
+      dir = -1;
+    }
+    if (dir * (ext - x) >= min) {
+      out.push(ext);
+      ext = x;
+      dir = -dir;
+    }
+  }
+  return out;
+};
 
 /** Runs frames of 20 ms for ms and returns every pose. */
 const frames = (s: Signals, ms: number): Pose[] => {
@@ -43,6 +85,8 @@ describe('settings', () => {
     expect(() => parseConfig({ engine: 'vrm' })).toThrow(/model/);
     expect(() => parseConfig({ engine: 'vrm', model: 'm', feelings: { happy: 'joy' } })).toThrow(/feelings.happy/);
     expect(() => parseConfig({ engine: 'vrm', model: 'm', motion: { gaze: { saccadeEverySec: [2, 1] } } })).toThrow(/saccadeEverySec/);
+    expect(() => parseConfig({ engine: 'vrm', model: 'm', motion: { swing: { lean: { sec: 0 } } } })).toThrow(/swing.lean.sec/);
+    expect(() => parseConfig({ engine: 'vrm', model: 'm', motion: { swing: { neck: { reach: -1 } } } })).toThrow(/swing.neck.reach/);
   });
 });
 
@@ -102,47 +146,94 @@ describe('the signals', () => {
     expect(run(s, 20).state).toBe('away');
   });
 
-  it('sways and moves its weight within bounds; breathing goes round', () => {
-    const s = new Signals(cfg);
-    const poses = frames(s, 30_000);
-    const rolls = poses.map((p) => p.body.roll);
-    expect(Math.max(...rolls.map(Math.abs))).toBeLessThanOrEqual((2 + 2) * 1.15); // sway + weight, a little overshoot
-    expect(Math.max(...rolls) - Math.min(...rolls)).toBeGreaterThan(1); // it does move
-    // never like a pendulum: the turning points are not evenly spaced
-    const turns = rolls.map((r, i) => (i > 0 && i < rolls.length - 1 && (r - rolls[i - 1]!) * (rolls[i + 1]! - r) < 0 ? i : -1)).filter((i) => i >= 0);
-    const gaps = turns.slice(1).map((t, i) => t - turns[i]!);
-    expect(Math.max(...gaps) / Math.min(...gaps)).toBeGreaterThan(2);
-    const breaths = poses.slice(0, 200).map((p) => p.breath); // 4 s: one breath at 15 a minute
+  it('moves as the reference stream was measured: the lean swings back and forth, irregular, hardly ever still', () => {
+    // the numbers measured on the stream (every 0.1 s over ten minutes) and what the defaults give back
+    const lean = sampled(new Signals(cfg, mulberry(1)), 1200, true, (p) => p.whole.roll);
+    expect(sd(lean)).toBeGreaterThan(5.2); // measured 6.2 degrees
+    expect(sd(lean)).toBeLessThan(7.2);
+    expect(acf(lean, 5)).toBeGreaterThan(0.35); // 0.52 after half a second
+    expect(acf(lean, 5)).toBeLessThan(0.65);
+    expect(acf(lean, 12)).toBeLessThan(0.3); // 0.13 after 1.2 s
+    // irregular: most of the time slow, now and then fast (the measured p90 is 4.6 x the median speed)
+    const speed = lean.slice(1).map((x, i) => Math.abs(x - lean[i]!) * 10);
+    expect(pct(speed, 0.9) / pct(speed, 0.5)).toBeGreaterThan(3);
+    expect(speed.filter((v) => v < 3).length / speed.length).toBeGreaterThan(0.15); // still 0.31 of the time
+    // over to the other side and back: each end against the last (-0.52), like the one before it (0.68)
+    const e = ends(lean, 3);
+    const corr = (a: number[], b: number[]) => mean(a.map((x, i) => (x - mean(a)) * (b[i]! - mean(b)))) / (sd(a) * sd(b));
+    expect(corr(e.slice(0, -1), e.slice(1))).toBeLessThan(-0.35);
+    expect(corr(e.slice(0, -2), e.slice(2))).toBeGreaterThan(0.5);
+    expect(e.length / 1200).toBeGreaterThan(0.6); // about 0.8 swings a second
+    expect(e.length / 1200).toBeLessThan(1.1);
+    // the swings differ in size and length
+    const amps = e.slice(1).map((x, i) => Math.abs(x - e[i]!));
+    expect(pct(amps, 0.9) / pct(amps, 0.1)).toBeGreaterThan(3);
+    // the head's own tilt on top: about 4.5 degrees
+    const neck = sampled(new Signals(cfg, mulberry(2)), 600, true, (p) => p.head.roll);
+    expect(sd(neck)).toBeGreaterThan(3.3);
+    expect(sd(neck)).toBeLessThan(5.6);
+  });
+
+  it('quiet nearly as much as talking; asleep, small and slow; smooth all the while, never jumping', () => {
+    const talk = sampled(new Signals(cfg, mulberry(3)), 600, true, (p) => p.whole.roll);
+    const quiet = sampled(new Signals(cfg, mulberry(3)), 600, false, (p) => p.whole.roll);
+    expect(sd(quiet) / sd(talk)).toBeGreaterThan(0.8);
+    expect(sd(quiet) / sd(talk)).toBeLessThan(1.05);
+    const sleeper = new Signals(cfg, mulberry(3));
+    sleeper.apply({ name: 'body.state', data: { state: 'asleep' } });
+    expect(sd(sampled(sleeper, 600, false, (p) => p.whole.roll)) / sd(quiet)).toBeLessThan(0.45);
+    // frame by frame (20 ms): no jumps anywhere
+    const s = new Signals(cfg, mulberry(4));
+    let last = s.tick(20);
+    let jump = 0;
+    for (let f = 0; f < 30_000; f++) {
+      const p = s.tick(20);
+      jump = Math.max(jump, Math.abs(p.whole.roll - last.whole.roll), Math.abs(p.head.roll - last.head.roll));
+      last = p;
+    }
+    expect(jump).toBeLessThan(4.5); // the quickest measured: about 160 degrees a second, 3.2 a frame
+  });
+
+  it('a swing goes over the middle to the other side each time, never past where it goes', () => {
+    const sw = new Swing(mulberry(9));
+    const set = { reach: 5, reachSpread: 0.5, sec: 0.5, secSpread: 0.5, link: 0.5, centre: 0, centreKeep: 0, pause: 0 };
+    const path = Array.from({ length: 3000 }, () => sw.step(20, set, 1, 1, 0.02));
+    const e = ends(path, 1);
+    expect(e.length).toBeGreaterThan(50);
+    expect(e.slice(1).every((x, i) => Math.sign(x) !== Math.sign(e[i]!))).toBe(true);
+    expect(Math.max(...path.map(Math.abs))).toBeLessThan(5 * Math.exp(0.5 * 4));
+  });
+
+  it('the whole avatar turns with the lean about its pivot; up, down and across in head widths; breathing goes round', () => {
+    const still = frames(new Signals(cfg, mulberry(5)), 5000);
+    expect(still.every((p) => p.whole.x === 0 && p.whole.y === 0 && p.whole.pivot === 1)).toBe(true); // no head width: it stays put
+    expect(Math.max(...still.map((p) => Math.abs(p.whole.roll)))).toBeGreaterThan(2);
+    const c = parseConfig({ engine: 'test', model: 'm', motion: { whole: { pivot: 0.3, headWidth: 0.15 } } });
+    const ys = sampled(new Signals(c, mulberry(6)), 600, true, (p) => p.whole.y / 0.15);
+    expect(sd(ys)).toBeGreaterThan(0.06); // measured 0.08 head widths
+    expect(sd(ys)).toBeLessThan(0.12);
+    expect(acf(ys, 2)).toBeLessThan(0.6); // quick: 0.41 after 0.2 s
+    const xs = sampled(new Signals(c, mulberry(6)), 600, true, (p) => p.whole.x / 0.15);
+    expect(sd(xs)).toBeGreaterThan(0.05);
+    expect(sd(xs)).toBeLessThan(0.12);
+    expect(frames(new Signals(c), 100).every((p) => p.whole.pivot === 0.3)).toBe(true);
+    const breaths = still.slice(0, 200).map((p) => p.breath); // 4 s: one breath at 15 a minute
     expect(Math.max(...breaths)).toBeGreaterThan(0.99);
     expect(Math.min(...breaths)).toBeLessThan(0.01);
   });
 
-  it('the whole avatar tilts and moves with her body, more after talking a while; still by default', () => {
-    expect(frames(new Signals(cfg), 5000).every((p) => p.whole.x === 0 && p.whole.y === 0 && p.whole.roll === 0)).toBe(true);
-    const wcfg = parseConfig({ engine: 'test', model: 'm', motion: { whole: { roll: 0.5, x: 0.01, y: 0.01, bob: 0.02, speaking: 1 } } });
-    const quiet = frames(new Signals(wcfg, mulberry(3)), 20_000);
-    for (const p of quiet) expect(p.whole.roll).toBeCloseTo(p.body.roll * 0.5, 9);
-    expect(Math.max(...quiet.map((p) => Math.abs(p.whole.x)))).toBeGreaterThan(0);
-    const talking = new Signals(wcfg, mulberry(3));
-    const loud: Pose[] = [];
-    for (let t = 0; t < 20_000; t += 20) {
-      if (t % 200 === 0) talking.apply({ name: 'speech.level', data: { level: 0.25 } });
-      loud.push(talking.tick(20));
-    }
-    const big = (ps: Pose[]) => Math.max(...ps.map((p) => Math.abs(p.whole.roll / (p.body.roll || 1))));
-    expect(big(loud)).toBeGreaterThan(big(quiet));
-  });
-
-  it('moving across, the whole avatar sinks on the way and comes up at the ends', () => {
-    const s = new Signals(parseConfig({ engine: 'test', model: 'm', motion: { whole: { roll: 0.5, dip: 0.01 } } }), mulberry(5));
-    const ps = frames(s, 20_000).slice(50);
-    expect(Math.min(...ps.map((p) => p.whole.y))).toBeGreaterThanOrEqual(0);
-    // lowest where the tilt changes fastest, highest where it turns back
-    const speed = ps.slice(1).map((p, i) => Math.abs(p.whole.roll - ps[i]!.whole.roll));
-    const fast = ps.slice(1).filter((_, i) => speed[i]! > Math.max(...speed) * 0.7).map((p) => p.whole.y);
-    const slow = ps.slice(1).filter((_, i) => speed[i]! < Math.max(...speed) * 0.1).map((p) => p.whole.y);
-    const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
-    expect(avg(fast)).toBeGreaterThan(avg(slow) * 3);
+  it('a feeling swings wider or smaller, quicker or slower', () => {
+    const c = parseConfig({ engine: 't', model: 'm', motion: { byFeeling: { happy: { sway: 1.5, tempo: 1.5 }, deflated: { sway: 0.5 } } } });
+    const withFeeling = (feeling: string) => {
+      const s = new Signals(c, mulberry(8));
+      s.apply({ name: 'body.feeling', data: { feeling } });
+      return sampled(s, 600, false, (p) => p.whole.roll);
+    };
+    const plain = withFeeling('');
+    const happy = withFeeling('happy');
+    expect(sd(happy)).toBeGreaterThan(sd(plain) * 1.25);
+    expect(sd(withFeeling('deflated'))).toBeLessThan(sd(plain) * 0.7);
+    expect(acf(happy, 5)).toBeLessThan(acf(plain, 5)); // quicker
   });
 
   it('listening: the head tilts; a nod when they stop; then she thinks, looking away, and looks back to speak', () => {
@@ -182,41 +273,15 @@ describe('the signals', () => {
     expect(path.at(-1)!).toBeCloseTo(10, 1);
   });
 
-  it('her voice throws the head on stressed words; silence does not', () => {
-    const quiet = new Signals(cfg, dice(0.9, 0.2, 0.7));
-    const still = frames(quiet, 2000).map((p) => Math.abs(p.head.yaw) + Math.abs(p.head.roll));
-    const talking = new Signals(cfg, dice(0.9, 0.2, 0.7));
-    const moved: number[] = [];
-    for (let i = 0; i < 30; i++) {
-      // syllables: up, down, up (every 60 ms, as speech.level comes)
-      talking.apply({ name: 'speech.level', data: { level: i % 3 === 0 ? 0.25 : 0.05 } });
-      for (let t = 0; t < 60; t += 20) {
-        const p = talking.tick(20);
-        moved.push(Math.abs(p.head.yaw) + Math.abs(p.head.roll));
-      }
-    }
-    expect(Math.max(...moved)).toBeGreaterThan(Math.max(...still) * 2);
-  });
-
-  it('glances aside now and then when nobody talks, eyes with the head; not while listening', () => {
-    // the dice: glance chance passes (0.1), to her left (0.9 picks +1), far (0.9)
-    const s = new Signals(parseConfig({ engine: 't', model: 'm', motion: { glance: { everySec: [1, 1], chance: 1, yaw: [20, 20], holdSec: [2, 2] }, idle: { head: 0 } } }), () => 0.9);
-    const p = run(s, 2000);
-    expect(Math.abs(p.head.yaw)).toBeGreaterThan(15);
-    expect(Math.sign(p.gaze.x)).toBe(Math.sign(p.head.yaw));
-    s.apply({ name: 'hear.start', data: {} });
-    expect(Math.abs(run(s, 1500).head.yaw)).toBeLessThan(3); // back to them
-  });
-
-  it('a sulky feeling turns the head away; a glad one sways quicker', () => {
-    const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 0 }, glance: { chance: 0 }, byFeeling: { sulky: { turn: -12 }, happy: { tempo: 2 } } } });
+  it('a sulky feeling turns the head away', () => {
+    const c = parseConfig({ engine: 't', model: 'm', motion: { swing: noSwing, byFeeling: { sulky: { turn: -12 } } } });
     const s = new Signals(c);
     s.apply({ name: 'body.feeling', data: { feeling: 'sulky' } });
     expect(run(s, 2000).head.yaw).toBeLessThan(-10);
   });
 
-  it('arms swing with stressed words, smoothly (no jumps); shoulders rise with each breath; fill pushes the drift out', () => {
-    const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 0, sway: 0, shift: 0 }, arms: { drift: 0, beat: 0.8, chance: 1, minGapMs: 0 } } });
+  it('arms swing with stronger words, smoothly (no jumps); shoulders rise with each breath', () => {
+    const c = parseConfig({ engine: 't', model: 'm', motion: { swing: noSwing, arms: { drift: 0, beat: 0.8, chance: 1, minGapMs: 0 } } });
     const s = new Signals(c, dice(0.2, 0.9, 0.5));
     let maxArm = 0;
     let maxStep = 0;
@@ -234,28 +299,10 @@ describe('the signals', () => {
     expect(maxStep).toBeLessThan(0.08); // per 20 ms frame: no jolts
     const breathing = frames(new Signals(stillCfg), 4000).map((p) => p.shoulders);
     expect(Math.max(...breathing)).toBeGreaterThan(0.15);
-    const typical = (fill: number) => {
-      const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 10, fill }, glance: { chance: 0 } } });
-      const yaws = frames(new Signals(c, mulberry(7)), 60_000).map((p) => Math.abs(p.head.yaw)).sort((a, b) => a - b);
-      return yaws[Math.floor(yaws.length / 2)]!;
-    };
-    expect(typical(2.5)).toBeGreaterThan(typical(1) * 1.4);
-  });
-
-  it('poles: the head lingers facing you and far out, and passes quickly between', () => {
-    const share = (poles: number) => {
-      const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 20, fill: 2.5, poles }, glance: { chance: 0 } } });
-      const yaws = frames(new Signals(c, mulberry(11)), 120_000).map((p) => Math.abs(p.head.yaw) / 20);
-      return { centre: yaws.filter((y) => y < 0.15).length / yaws.length, middle: yaws.filter((y) => y > 0.3 && y < 0.7).length / yaws.length };
-    };
-    const even = share(1);
-    const polar = share(3);
-    expect(polar.centre).toBeGreaterThan(even.centre * 1.5);
-    expect(polar.middle).toBeLessThan(even.middle);
   });
 
   it('eye contact: the eyes turn back against the head, so they stay on you', () => {
-    const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 0 }, glance: { chance: 0 }, gaze: { saccade: 0, contact: 1, contactDeg: 30 }, byFeeling: { sulky: { turn: -15 } } } });
+    const c = parseConfig({ engine: 't', model: 'm', motion: { swing: noSwing, gaze: { saccade: 0, contact: 1, contactDeg: 30 }, byFeeling: { sulky: { turn: -15 } } } });
     const s = new Signals(c);
     s.apply({ name: 'body.feeling', data: { feeling: 'sulky' } });
     const p = run(s, 3000);
