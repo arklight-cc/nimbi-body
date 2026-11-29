@@ -119,6 +119,8 @@ export class Signals {
   /** The throw of the last beats (degrees), dying away. */
   private beat: Turn = { yaw: 0, pitch: 0, roll: 0 };
   private lastBeat = -1e9;
+  /** Facing you: until when, when to think of it next, and how far the head's drift is let out now (0 to 1). */
+  private face = { until: 0, next: 0, out: 1 };
   /** A glance aside: its yaw, until when; and when to think of the next one. */
   private glance = { yaw: 0, until: 0, next: 0 };
   /** The body's sway and lean, the head's own drift: each axis its own noise. */
@@ -144,6 +146,7 @@ export class Signals {
     this.look = { from: none, to: none, t: 1 };
     this.nextBlinkMs = this.blinkGap();
     this.glance.next = this.gap(cfg.motion.glance.everySec);
+    this.face.next = this.gap(cfg.motion.face.everySec);
     // weight moves slowly; the head drifts; the eyes jump (a saccade takes tens of ms)
     this.sway = { yaw: new Noise(rnd), pitch: new Noise(rnd), roll: new Noise(rnd), lean: new Noise(rnd, 2) };
     this.drift = { yaw: new Noise(rnd), pitch: new Noise(rnd), roll: new Noise(rnd) };
@@ -163,6 +166,8 @@ export class Signals {
         this.level = clamp(d.level);
         if (this.level > 0 && this.thinking) this.stopThinking();
         if (this.level > 0) this.glance.until = 0;
+        // starting to speak: to you
+        if (was === 0 && this.level > 0) this.face.until = Math.max(this.face.until, this.now + this.gap(m.face.holdSec));
         // a stressed word: her voice rises clearly; it throws the head
         if (this.level > 0.02 && this.level > was * 1.3 + 0.01 && this.now - this.lastBeat >= m.beats.minGapMs) this.beatNow(this.level);
         // the end of a sentence: a small nod now and then
@@ -258,7 +263,15 @@ export class Signals {
     const tilt = (this.listening ? m.listening.tilt : 0) + (fm.tilt ?? 0);
     // the head's own drift: every axis, irregular, more when lively
     const headSec = (m.idle.headEverySec[0] + m.idle.headEverySec[1]) / 2;
-    const headAmp = m.idle.head * still * (1 + 0.6 * this.energy);
+    const headAmp = m.idle.head * still * (1 + 0.6 * this.energy) * this.face.out;
+    // facing you now and then, and while they talk: the drift drawn in
+    const fc = m.face;
+    if (this.now >= this.face.next) {
+      this.face.next = this.now + this.gap(fc.everySec);
+      if (this.rnd() < fc.chance) this.face.until = this.now + this.gap(fc.holdSec);
+    }
+    const facing = this.listening || this.now < this.face.until;
+    this.face.out = ease(this.face.out, facing ? fc.keep : 1, dtMs, fc.easeMs);
     const ha = m.idle.headAxes;
     const drift: Turn = {
       yaw: headAmp * ha.yaw * fill(this.drift.yaw.step(swayDt, headSec)),

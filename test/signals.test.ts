@@ -141,9 +141,9 @@ describe('the signals', () => {
   });
 
   it('her voice throws the head on stressed words; silence does not', () => {
-    const quiet = new Signals(cfg, dice(0.9, 0.2, 0.7));
+    const quiet = new Signals(stillCfg, dice(0.9, 0.2, 0.7));
     const still = frames(quiet, 2000).map((p) => Math.abs(p.head.yaw) + Math.abs(p.head.roll));
-    const talking = new Signals(cfg, dice(0.9, 0.2, 0.7));
+    const talking = new Signals(stillCfg, dice(0.9, 0.2, 0.7));
     const moved: number[] = [];
     for (let i = 0; i < 30; i++) {
       // syllables: up, down, up (every 60 ms, as speech.level comes)
@@ -192,6 +192,17 @@ describe('the signals', () => {
       return yaws[Math.floor(yaws.length / 2)]!;
     };
     expect(typical(2.5)).toBeGreaterThan(typical(1) * 1.4);
+  });
+
+  it('faces you now and then, and while they talk: the head’s drift drawn in', () => {
+    const c = (face: object) => parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 20 }, glance: { chance: 0 }, face } });
+    const spread = (s: Signals, ms: number) => Math.max(...frames(s, ms).slice(-100).map((p) => Math.abs(p.head.yaw)));
+    const never = new Signals(c({ chance: 0 }), mulberry(5));
+    const always = new Signals(c({ chance: 1, everySec: [1, 1], holdSec: [60, 60], keep: 0 }), mulberry(5));
+    expect(spread(always, 20_000)).toBeLessThan(spread(never, 20_000) / 3);
+    const listening = new Signals(c({ chance: 0, keep: 0 }), mulberry(5));
+    listening.apply({ name: 'hear.start', data: {} });
+    expect(spread(listening, 20_000)).toBeLessThan(2);
   });
 
   it('stops thinking by itself after a while', () => {
