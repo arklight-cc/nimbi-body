@@ -14,6 +14,12 @@ export type FeelingMotion = {
   headDown?: number;
   /** The head tilted (degrees). */
   tilt?: number;
+  /** The head turned away (degrees; to her left positive), as when sulking. */
+  turn?: number;
+  /** Beats with her voice x this (bouncier when glad). */
+  lively?: number;
+  /** The sway's speed x this. */
+  tempo?: number;
 };
 
 export interface Motion {
@@ -46,6 +52,20 @@ export interface Motion {
   /** The head lowered when drowsy and asleep (degrees). */
   drowsyHeadDown: number;
   asleepHeadDown: number;
+  /**
+   * Head and body move as springs: they swing past where they are going and settle (hz: how quick; damping:
+   * below 1 overshoots, lower swings more). This is what makes movement look alive rather than slid into place.
+   */
+  spring: { head: { hz: number; damping: number }; body: { hz: number; damping: number } };
+  /**
+   * Beats with her voice: each rise in her voice (a stressed word) throws the head a little, more the louder
+   * (degrees at full level, any direction for yaw and roll, mostly down for pitch); at most one each minGapMs.
+   */
+  beats: { yaw: number; pitch: number; roll: number; minGapMs: number; decayMs: number };
+  /** Talking a while livens her: how loud she has been over the last `seconds` makes the sway up to 1 + sway times larger. */
+  energy: { seconds: number; sway: number };
+  /** Now and then, when nobody is talking, she glances aside: head and eyes, every [min, max] s with chance, held for a while. */
+  glance: { everySec: [number, number]; chance: number; yaw: [number, number]; holdSec: [number, number] };
   /** By the character's feeling words. */
   byFeeling: Record<string, FeelingMotion>;
 }
@@ -79,6 +99,10 @@ export const defaultMotion: Motion = {
   nod: { deg: 8, ms: 450 },
   drowsyHeadDown: 6,
   asleepHeadDown: 15,
+  spring: { head: { hz: 2.2, damping: 0.45 }, body: { hz: 1, damping: 0.5 } },
+  beats: { yaw: 6, pitch: 5, roll: 4, minGapMs: 180, decayMs: 250 },
+  energy: { seconds: 4, sway: 1.5 },
+  glance: { everySec: [4, 10], chance: 0.5, yaw: [10, 22], holdSec: [1, 3] },
   byFeeling: {},
 };
 
@@ -117,5 +141,8 @@ export function parseConfig(raw: unknown): BodyConfig {
   range(m.idle.headEverySec, 'motion.idle.headEverySec');
   range(m.gaze.saccadeEverySec, 'motion.gaze.saccadeEverySec');
   range(m.listening.nodEverySec, 'motion.listening.nodEverySec');
+  range(m.glance.everySec, 'motion.glance.everySec');
+  range(m.glance.holdSec, 'motion.glance.holdSec');
+  for (const k of ['head', 'body'] as const) if (!(m.spring[k].hz > 0) || !(m.spring[k].damping > 0)) throw new Error(`motion.spring.${k} wants hz and damping above 0`);
   return cfg;
 }

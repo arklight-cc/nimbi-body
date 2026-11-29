@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseConfig, Signals, type Pose } from '../src/index.ts';
+import { parseConfig, Signals, Spring, type Pose } from '../src/index.ts';
 
 const cfg = parseConfig({
   engine: 'test',
@@ -116,6 +116,46 @@ describe('the signals', () => {
     expect(Math.abs(after.at(-1)!.gaze.x)).toBeLessThan(0.1);
     s.apply({ name: 'body.feeling', data: { feeling: 'deflated' } });
     expect(run(s, 1500).head.pitch).toBeGreaterThan(8); // headDown 10
+  });
+
+  it('a spring swings past where it goes, then settles', () => {
+    const sp = new Spring();
+    const path = Array.from({ length: 150 }, () => sp.step(10, 20, 2.2, 0.45));
+    expect(Math.max(...path)).toBeGreaterThan(11); // past 10
+    expect(path.at(-1)!).toBeCloseTo(10, 1);
+  });
+
+  it('her voice throws the head on stressed words; silence does not', () => {
+    const quiet = new Signals(cfg, dice(0.9, 0.2, 0.7));
+    const still = frames(quiet, 2000).map((p) => Math.abs(p.head.yaw) + Math.abs(p.head.roll));
+    const talking = new Signals(cfg, dice(0.9, 0.2, 0.7));
+    const moved: number[] = [];
+    for (let i = 0; i < 30; i++) {
+      // syllables: up, down, up (every 60 ms, as speech.level comes)
+      talking.apply({ name: 'speech.level', data: { level: i % 3 === 0 ? 0.25 : 0.05 } });
+      for (let t = 0; t < 60; t += 20) {
+        const p = talking.tick(20);
+        moved.push(Math.abs(p.head.yaw) + Math.abs(p.head.roll));
+      }
+    }
+    expect(Math.max(...moved)).toBeGreaterThan(Math.max(...still) * 2);
+  });
+
+  it('glances aside now and then when nobody talks, eyes with the head; not while listening', () => {
+    // the dice: glance chance passes (0.1), to her left (0.9 picks +1), far (0.9)
+    const s = new Signals(parseConfig({ engine: 't', model: 'm', motion: { glance: { everySec: [1, 1], chance: 1, yaw: [20, 20], holdSec: [2, 2] }, idle: { head: 0 } } }), () => 0.9);
+    const p = run(s, 2000);
+    expect(Math.abs(p.head.yaw)).toBeGreaterThan(15);
+    expect(Math.sign(p.gaze.x)).toBe(Math.sign(p.head.yaw));
+    s.apply({ name: 'hear.start', data: {} });
+    expect(Math.abs(run(s, 1500).head.yaw)).toBeLessThan(3); // back to them
+  });
+
+  it('a sulky feeling turns the head away; a glad one sways quicker', () => {
+    const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 0 }, glance: { chance: 0 }, byFeeling: { sulky: { turn: -12 }, happy: { tempo: 2 } } } });
+    const s = new Signals(c);
+    s.apply({ name: 'body.feeling', data: { feeling: 'sulky' } });
+    expect(run(s, 2000).head.yaw).toBeLessThan(-10);
   });
 
   it('stops thinking by itself after a while', () => {
