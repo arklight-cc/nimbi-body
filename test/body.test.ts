@@ -52,8 +52,8 @@ describe('a body on a real window', () => {
 
     const { e, eng } = engine();
     const status: ClientStatus[] = [];
-    const cfg = parseConfig({ window: { url: `ws://127.0.0.1:${port}`, token: TOKEN }, engine: 'test', model: 'her.vrm', neutral: 'neutral', feelings: { happy: { expression: 'joy' } }, feelingFadeMs: 10 });
-    body = new Body(cfg, eng, { clock, onStatus: (s) => void status.push(s) });
+    const cfg = parseConfig({ window: { url: `ws://127.0.0.1:${port}` }, engine: 'test', model: 'her.vrm', neutral: 'neutral', feelings: { happy: { expression: 'joy' } }, motion: { feelingFadeMs: 10 } });
+    body = new Body(cfg, eng, { token: TOKEN, clock, onStatus: (s) => void status.push(s) });
     await body.start();
     expect(e.loaded).toBe('her.vrm');
     await until(() => status.includes('connected'));
@@ -69,7 +69,7 @@ describe('a body on a real window', () => {
     await kernel.start();
     const { eng } = engine();
     const status: ClientStatus[] = [];
-    body = new Body(parseConfig({ window: { url: `ws://127.0.0.1:${w.port}`, token: 'wrong-wrong-wrong-wrong-wrong' }, engine: 'test', model: 'm' }), eng, { clock, onStatus: (s) => void status.push(s) });
+    body = new Body(parseConfig({ window: { url: `ws://127.0.0.1:${w.port}` }, engine: 'test', model: 'm' }), eng, { token: 'wrong-wrong-wrong-wrong-wrong', clock, onStatus: (s) => void status.push(s) });
     await body.start();
     await until(() => status.includes('refused'));
     await new Promise((r) => setTimeout(r, 700));

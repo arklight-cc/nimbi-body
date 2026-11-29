@@ -30,10 +30,11 @@ export class Body {
   constructor(
     private readonly cfg: BodyConfig,
     private readonly engine: Engine,
-    o: { clock?: FrameClock; onStatus?: (s: ClientStatus, why?: string) => void; WebSocketImpl?: typeof WebSocket } = {},
+    /** token: the window's token for this body (given at start, never in the settings). */
+    o: { token: string; clock?: FrameClock; onStatus?: (s: ClientStatus, why?: string) => void; WebSocketImpl?: typeof WebSocket },
   ) {
     this.signals = new Signals(cfg);
-    this.client = new WindowClient({ url: cfg.window.url, token: cfg.window.token, onEvent: (e) => this.signals.apply(e), onStatus: o.onStatus, WebSocketImpl: o.WebSocketImpl });
+    this.client = new WindowClient({ url: cfg.window.url, token: o.token, onEvent: (e) => this.signals.apply(e), onStatus: o.onStatus, WebSocketImpl: o.WebSocketImpl });
     this.clock = o.clock ?? animationFrames;
   }
 

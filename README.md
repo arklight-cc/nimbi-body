@@ -5,24 +5,38 @@ kernel) with a token that needs only `observe`, turns her events into a pose eve
 to an engine. It knows no model format; each engine is its own repository (`nimbi-body-vrm`, ...), and a
 distribution chooses which ones it ships.
 
-- The mouth follows `speech.level` (quick to open, slower to close).
-- The expression fades to the look of `body.feeling`; which expression each feeling is, is the body's
-  settings (`feelings`), since the names are the model's own.
-- The eyes blink every 2 to 6 seconds, rest half shut when drowsy (`body.state`), and stay shut asleep;
-  away, she is not shown.
-- `listening` while the owner speaks; breathing goes on.
-
-Settings (one JSON object; defaults in `src/config.ts`):
+One `body.json` per model: what the model is, how each feeling looks on it, and how it moves (`motion`).
+Movement suits a model, so it lives with it; to give another model the same manner, copy `motion`. The
+window token is never in it (the file may be passed on): it is given at start (by the desktop, or after `#`
+in the page's address for streaming software).
 
 ```json
 {
-  "window": { "url": "ws://127.0.0.1:7461", "token": "..." },
   "engine": "vrm",
   "model": "models/her.vrm",
   "neutral": "neutral",
-  "feelings": { "happy": { "expression": "happy" }, "smug": { "expression": "relaxed", "weight": 0.7 } }
+  "feelings": { "happy": { "expression": "happy" }, "smug": { "expression": "relaxed", "weight": 0.7 } },
+  "motion": {
+    "idle": { "sway": 1.2, "swaySec": 5 },
+    "listening": { "nodChance": 0.6, "tilt": 3 },
+    "byFeeling": { "deflated": { "headDown": 6 } }
+  }
 }
 ```
+
+Every `motion` value and what it means is in `src/config.ts` (defaults there). What the pose does:
+
+- The mouth follows `speech.level` (quick to open, slower to close); the head moves with her voice and nods
+  at the end of a sentence now and then.
+- The expression fades to the look of `body.feeling`; a feeling can change the movement too (`byFeeling`).
+- The eyes blink every 2 to 6 seconds, rest half shut when drowsy (`body.state`), stay shut asleep; they jump
+  a little now and then, and look away while she thinks (after the owner finished, before she speaks).
+- Listening, the head tilts and nods now and then, and nods when they stop.
+- She sways, moves her weight now and then, breathes; asleep, the head drops and she barely moves; away, she
+  is not shown.
+
+Movement has reasons and timing (her voice, their turn, her thinking); the random wander under it is only a
+floor. Recorded idle motions and gestures (`gestures`) come later, as files the model's owner provides.
 
 An engine implements `Engine` (`src/engine.ts`): `load(model)`, `expressions()`, `update(pose, dtMs)`,
 `dispose()`.

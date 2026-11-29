@@ -1,9 +1,12 @@
 /**
  * What an engine (one model format: VRM, PNG, ...) does. nimbi-body says how she should look now (a pose,
- * every frame); the engine turns that into its format's parameters and draws. It knows nothing of the window,
- * the character or the settings.
+ * every frame); the engine turns that into its format's bones and parameters and draws. It knows nothing of
+ * the window, the character or the settings.
  */
 import type { BodyState } from '@arklight/nimbi-kernel';
+
+/** Turns in degrees: yaw (positive: to her left), pitch (positive: down), roll (positive: tilted to her left). */
+export type Turn = { yaw: number; pitch: number; roll: number };
 
 export interface Pose {
   /** How open the mouth is, 0 to 1. */
@@ -12,6 +15,11 @@ export interface Pose {
   expressions: Readonly<Record<string, number>>;
   /** How closed the eyes are, 0 (open) to 1 (shut): blinking, drowsy lids, sleep. */
   eyesClosed: number;
+  /** Where the eyes look, -1 to 1 each way (x positive: to her left, as seen facing her: your right; y positive: up). */
+  gaze: { x: number; y: number };
+  head: Turn;
+  /** The upper body (swaying, moving her weight). */
+  body: Turn;
   /** Breathing, 0 to 1 and back (in and out). */
   breath: number;
   state: BodyState;
@@ -19,6 +27,8 @@ export interface Pose {
   listening: boolean;
   /** She is speaking. */
   speaking: boolean;
+  /** After the owner finished and before she speaks. */
+  thinking: boolean;
   /** Whether she is there to be seen (not when away). */
   visible: boolean;
 }

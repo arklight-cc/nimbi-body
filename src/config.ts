@@ -1,20 +1,22 @@
 /**
- * A body's settings (one JSON file; the GUI edits it later). How each feeling looks is here, not in the
- * persona: the names of expressions are the model's own.
+ * A body's settings: one body.json per model (the GUI edits it later). What the model is, how each feeling
+ * looks on it, and how it moves (`motion`): movement suits a model, so it lives with it; to give another model
+ * the same manner, copy `motion`. The token is never in it (the file may be passed on): it is given at start.
  */
 
 export type FeelingLook = { expression: string; weight?: number };
 
-export interface BodyConfig {
-  /** The core's window, and the token (a body needs only observe). */
-  window: { url: string; token: string };
-  /** Which engine, and the model it loads. */
-  engine: string;
-  model: string;
-  /** The character's feeling words to the model's expressions. A feeling not listed shows `neutral`. */
-  feelings: Record<string, FeelingLook>;
-  /** The expression for no feeling (empty: none). */
-  neutral: string;
+/** How a feeling changes the movement (on top of the rest). */
+export type FeelingMotion = {
+  /** The swaying x this. */
+  sway?: number;
+  /** The head lowered (degrees; negative: raised). */
+  headDown?: number;
+  /** The head tilted (degrees). */
+  tilt?: number;
+};
+
+export interface Motion {
   /** How long a change of expression takes (ms). */
   feelingFadeMs: number;
   /** speech.level x gain, opened quickly (attackMs) and closed more slowly (releaseMs). */
@@ -25,31 +27,95 @@ export interface BodyConfig {
   breath: { perMinute: number; asleepPerMinute: number };
   /** How closed the lids rest when drowsy (0 to 1). */
   drowsyLids: number;
+  /**
+   * Standing still is not still: the body sways (degrees, a period in seconds), moves its weight now and then
+   * (to a new lean every [min, max] seconds), and the head wanders a little.
+   */
+  idle: { sway: number; swaySec: number; shift: number; shiftEverySec: [number, number]; head: number; headEverySec: [number, number] };
+  /**
+   * The eyes jump (saccades) every [min, max] seconds by up to `saccade` (of the way to the edge); while she
+   * thinks (after the owner finished, before she speaks) she looks away with chance lookAwayThinking, by `away`.
+   */
+  gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number };
+  /** Speaking: the head moves with her voice (degrees at full level), and nods at the end of a sentence with chance. */
+  speaking: { headGain: number; nodAtBreaks: number };
+  /** Listening: a nod when they stop with chance nodChance, and now and then while they go on; the head tilted. */
+  listening: { nodChance: number; nodEverySec: [number, number]; tilt: number };
+  /** A nod: how deep (degrees) and how long (ms). */
+  nod: { deg: number; ms: number };
+  /** The head lowered when drowsy and asleep (degrees). */
+  drowsyHeadDown: number;
+  asleepHeadDown: number;
+  /** By the character's feeling words. */
+  byFeeling: Record<string, FeelingMotion>;
 }
 
-export const DEFAULTS: Omit<BodyConfig, 'window' | 'engine' | 'model'> = {
-  feelings: {},
-  neutral: '',
+export interface BodyConfig {
+  /** The core's window. */
+  window: { url: string };
+  /** Which engine, and the model it loads. */
+  engine: string;
+  model: string;
+  /** The character's feeling words to the model's expressions. A feeling not listed shows `neutral`. */
+  feelings: Record<string, FeelingLook>;
+  /** The expression for no feeling (empty: none). */
+  neutral: string;
+  /** Gestures by name, for later (the files are the model's). */
+  gestures: Record<string, { file: string }>;
+  motion: Motion;
+}
+
+export const defaultMotion: Motion = {
   feelingFadeMs: 300,
   mouth: { gain: 4, attackMs: 40, releaseMs: 120 },
   // people blink about every 2 to 6 seconds; a blink lasts about 0.2 s
   blink: { everySec: [2, 6], closeMs: 60, holdMs: 40, openMs: 100 },
   breath: { perMinute: 15, asleepPerMinute: 10 },
   drowsyLids: 0.5,
+  idle: { sway: 1.2, swaySec: 5, shift: 2, shiftEverySec: [8, 20], head: 1.5, headEverySec: [1, 3] },
+  gaze: { saccadeEverySec: [0.5, 2.5], saccade: 0.08, lookAwayThinking: 0.6, away: 0.5 },
+  speaking: { headGain: 6, nodAtBreaks: 0.5 },
+  listening: { nodChance: 0.6, nodEverySec: [2, 5], tilt: 3 },
+  nod: { deg: 8, ms: 450 },
+  drowsyHeadDown: 6,
+  asleepHeadDown: 15,
+  byFeeling: {},
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** Objects merged key by key (arrays and values replaced). */
+function merge<T>(base: T, over: unknown): T {
+  if (!isObj(base) || !isObj(over)) return (over === undefined ? base : over) as T;
+  const out: Record<string, unknown> = { ...base };
+  for (const [k, v] of Object.entries(over)) out[k] = isObj(out[k]) && isObj(v) && k !== 'byFeeling' ? merge(out[k], v) : v;
+  return out as T;
+}
+
+const range = (r: unknown, path: string) => {
+  if (!Array.isArray(r) || r.length !== 2 || !(r[0] > 0) || !(r[1] >= r[0])) throw new Error(`${path} wants [min, max] seconds, min above 0`);
+};
+
 /** The settings with defaults filled in. Throws, naming the key, when something needed is missing or wrong. */
 export function parseConfig(raw: unknown): BodyConfig {
   if (!isObj(raw)) throw new Error('the body settings are not an object');
-  const w = raw.window;
-  if (!isObj(w) || typeof w.url !== 'string' || typeof w.token !== 'string') throw new Error('window.url and window.token are needed');
   for (const k of ['engine', 'model'] as const) if (typeof raw[k] !== 'string' || !raw[k]) throw new Error(`${k} is needed`);
-  const merged = { ...DEFAULTS, ...raw } as BodyConfig;
-  for (const k of ['mouth', 'blink', 'breath'] as const) merged[k] = { ...DEFAULTS[k], ...(isObj(raw[k]) ? raw[k] : {}) } as never;
-  const [lo, hi] = merged.blink.everySec;
-  if (!(lo > 0 && hi >= lo)) throw new Error('blink.everySec wants [min, max] seconds, min above 0');
-  for (const [f, look] of Object.entries(merged.feelings)) if (!isObj(look) || typeof look.expression !== 'string') throw new Error(`feelings.${f} wants { "expression": "<the model's name>" }`);
-  return merged;
+  if (isObj(raw.window) && 'token' in raw.window) throw new Error('window.token does not go in the settings (they may be passed on); it is given at start');
+  const cfg: BodyConfig = {
+    window: { url: 'ws://127.0.0.1:7461', ...(isObj(raw.window) ? raw.window : {}) } as BodyConfig['window'],
+    engine: raw.engine as string,
+    model: raw.model as string,
+    feelings: (isObj(raw.feelings) ? raw.feelings : {}) as BodyConfig['feelings'],
+    neutral: typeof raw.neutral === 'string' ? raw.neutral : '',
+    gestures: (isObj(raw.gestures) ? raw.gestures : {}) as BodyConfig['gestures'],
+    motion: merge(defaultMotion, raw.motion),
+  };
+  for (const [f, look] of Object.entries(cfg.feelings)) if (!isObj(look) || typeof look.expression !== 'string') throw new Error(`feelings.${f} wants { "expression": "<the model's name>" }`);
+  const m = cfg.motion;
+  range(m.blink.everySec, 'motion.blink.everySec');
+  range(m.idle.shiftEverySec, 'motion.idle.shiftEverySec');
+  range(m.idle.headEverySec, 'motion.idle.headEverySec');
+  range(m.gaze.saccadeEverySec, 'motion.gaze.saccadeEverySec');
+  range(m.listening.nodEverySec, 'motion.listening.nodEverySec');
+  return cfg;
 }
