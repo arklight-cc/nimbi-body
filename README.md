@@ -2,7 +2,7 @@
 
 The shared part of a body on screen: it connects to a running core's window (`docs/PROTOCOL.md` in the
 kernel) with a token that needs only `observe`, turns her events into a pose every frame, and hands the pose
-to an engine. It knows no model format; each engine is its own repository (`nimbi-body-vrm`, ...), and a
+to an engine. It knows no model format; each engine is its own repository (`nimbi-vrm`, ...), and a
 distribution chooses which ones it ships.
 
 One `body.json` per model: what the model is, how each feeling looks on it, and how it moves (`motion`).
