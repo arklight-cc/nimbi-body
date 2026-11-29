@@ -357,11 +357,15 @@ export class Signals {
       // facing you, nearly straight
       to = { yaw: (this.rnd() * 2 - 1) * pm.head.yaw * 0.2 * size, pitch: (this.rnd() * 2 - 1) * pm.head.pitch * 0.3 * size, roll: (this.rnd() * 2 - 1) * pm.head.roll * 0.15 * size };
     } else {
+      // she mostly stays on the side she leans to, only deeper or shallower (2026-11-29, the owner: switching
+      // sides every time looked like a side-step drill); now and then she goes over to the other side
       if (this.rnd() < pm.flip) this.side = -this.side;
-      const far = 0.45 + 0.55 * this.rnd();
+      const far = 0.3 + 0.7 * this.rnd();
+      const was = this.headMove.to;
+      // the turn and the nod change on their own, not always with the tilt
       to = {
-        yaw: (this.rnd() * 2 - 1) * pm.head.yaw * size,
-        pitch: (this.rnd() * 2 - 1) * pm.head.pitch * size,
+        yaw: this.rnd() < 0.5 ? was.yaw : (this.rnd() * 2 - 1) * pm.head.yaw * size,
+        pitch: this.rnd() < 0.5 ? was.pitch : (this.rnd() * 2 - 1) * pm.head.pitch * size,
         roll: this.side * far * pm.head.roll * size,
       };
     }

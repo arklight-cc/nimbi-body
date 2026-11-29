@@ -39,7 +39,7 @@ export interface Motion {
    * comes every `everySec` [min, max] seconds while she speaks, listens, or nobody talks, so she flows from
    * one to the next; a little `drift` (degrees) on top. `head`: the furthest pose (degrees), all of it while she speaks,
    * `quiet` of it when nobody talks (listening: halfway). `centre`: the chance a new pose faces you nearly
-   * straight; `flip`: the chance a tilt goes to the other side. The body leans the same way, `body` of the
+   * straight; `flip`: the chance a tilt goes over to the other side (else the same side, deeper or shallower). The body leans the same way, `body` of the
    * head's turn, more slowly (`bodyHz`).
    */
   pose: {
@@ -128,7 +128,7 @@ export const defaultMotion: Motion = {
     head: { yaw: 10, pitch: 5, roll: 12 },
     quiet: 0.6,
     centre: 0.3,
-    flip: 0.75,
+    flip: 0.3,
     body: { yaw: 0.3, pitch: 0.3, roll: 0.35 },
     bodyHz: 0.6,
     drift: 1.5,

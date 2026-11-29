@@ -147,6 +147,16 @@ describe('the signals', () => {
     expect(Math.max(...loud.map((p) => Math.abs(p.body.roll)))).toBeLessThan(far(loud));
   });
 
+  it('she mostly stays on the side she leans to; now and then she goes over (not side to side every time)', () => {
+    const c = parseConfig({ engine: 'test', model: 'm', motion: { pose: { drift: 0, centre: 0 }, glance: { chance: 0 } } });
+    const ps = frames(new Signals(c, mulberry(8)), 120_000);
+    // the side she leans to, sampled every second
+    const sides = ps.filter((_, i) => i % 50 === 0).map((p) => Math.sign(p.head.roll)).filter((x) => x !== 0);
+    const crossings = sides.slice(1).filter((s, i) => s !== sides[i]).length;
+    expect(crossings).toBeGreaterThan(3);
+    expect(crossings / sides.length).toBeLessThan(0.35);
+  });
+
   it('the whole avatar follows the body a little; still by default', () => {
     expect(frames(new Signals(cfg), 5000).every((p) => p.whole.x === 0 && p.whole.y === 0 && p.whole.roll === 0)).toBe(true);
     const w = new Signals(parseConfig({ engine: 'test', model: 'm', motion: { whole: { roll: 0.5, x: 0.01, pivot: 0.7 } } }), mulberry(3));
