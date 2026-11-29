@@ -45,6 +45,8 @@ export interface Engine {
   /** Shows the pose (called every frame). dtMs: since the last call. */
   update(pose: Pose, dtMs: number): void;
   dispose(): void;
+  /** Whether a point of the canvas (CSS pixels) is on her (for letting clicks through everywhere else). */
+  hit?(x: number, y: number): boolean;
 }
 
 /** Makes an engine to draw into a place (a canvas, a folder of images, ...) the engine knows. */
