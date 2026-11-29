@@ -19,6 +19,14 @@ const frames = (s: Signals, ms: number): Pose[] => {
   return out;
 };
 const run = (s: Signals, ms: number) => frames(s, ms).at(-1)!;
+/** A repeatable stream of random numbers. */
+const mulberry = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
 /** Takes turns between the values it is given. */
 const dice = (...v: number[]) => {
   let i = 0;
@@ -163,6 +171,27 @@ describe('the signals', () => {
     const s = new Signals(c);
     s.apply({ name: 'body.feeling', data: { feeling: 'sulky' } });
     expect(run(s, 2000).head.yaw).toBeLessThan(-10);
+  });
+
+  it('arms swing with stressed words; shoulders rise with each breath; fill pushes the drift out', () => {
+    const s = new Signals(stillCfg, dice(0.2, 0.9, 0.5));
+    let maxArm = 0;
+    for (let i = 0; i < 20; i++) {
+      s.apply({ name: 'speech.level', data: { level: i % 2 ? 0.25 : 0.05 } });
+      for (let t = 0; t < 60; t += 20) {
+        const p = s.tick(20);
+        maxArm = Math.max(maxArm, p.arms.left, p.arms.right);
+      }
+    }
+    expect(maxArm).toBeGreaterThan(0.2);
+    const breathing = frames(new Signals(stillCfg), 4000).map((p) => p.shoulders);
+    expect(Math.max(...breathing)).toBeGreaterThan(0.15);
+    const typical = (fill: number) => {
+      const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 10, fill }, glance: { chance: 0 } } });
+      const yaws = frames(new Signals(c, mulberry(7)), 60_000).map((p) => Math.abs(p.head.yaw)).sort((a, b) => a - b);
+      return yaws[Math.floor(yaws.length / 2)]!;
+    };
+    expect(typical(2.5)).toBeGreaterThan(typical(1) * 1.4);
   });
 
   it('stops thinking by itself after a while', () => {

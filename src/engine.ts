@@ -20,6 +20,10 @@ export interface Pose {
   head: Turn;
   /** The upper body (swaying, moving her weight). */
   body: Turn;
+  /** Arms: -1 (down) to 1 (up), 0 resting, each side. */
+  arms: { left: number; right: number };
+  /** Shoulders raised, 0 to 1. */
+  shoulders: number;
   /** Breathing, 0 to 1 and back (in and out). */
   breath: number;
   state: BodyState;

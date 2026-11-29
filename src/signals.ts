@@ -124,6 +124,9 @@ export class Signals {
   /** The body's sway and lean, the head's own drift: each axis its own noise. */
   private readonly sway: { yaw: Noise; pitch: Noise; roll: Noise; lean: Noise };
   private readonly drift: { yaw: Noise; pitch: Noise; roll: Noise };
+  private readonly armDrift: { left: Noise; right: Noise };
+  /** The arms' swing from the last beats, dying away. */
+  private armBeat = { left: 0, right: 0, shoulders: 0 };
   /** A glance's turn, eased in and out (not jumped), each at its own pace. */
   private glanceNow: Turn = { yaw: 0, pitch: 0, roll: 0 };
   private glanceTo: Turn = { yaw: 0, pitch: 0, roll: 0 };
@@ -144,6 +147,7 @@ export class Signals {
     // weight moves slowly; the head drifts; the eyes jump (a saccade takes tens of ms)
     this.sway = { yaw: new Noise(rnd), pitch: new Noise(rnd), roll: new Noise(rnd), lean: new Noise(rnd, 2) };
     this.drift = { yaw: new Noise(rnd), pitch: new Noise(rnd), roll: new Noise(rnd) };
+    this.armDrift = { left: new Noise(rnd, 2), right: new Noise(rnd, 2) };
     this.gazeX = new Wander(rnd, 30);
     this.gazeY = new Wander(rnd, 30);
   }
@@ -229,10 +233,12 @@ export class Signals {
     const sway = m.idle.sway * (fm.sway ?? 1) * (1 + m.energy.sway * this.energy) * still;
     const swayDt = dtMs * (fm.tempo ?? 1) * (1 + 0.5 * this.energy);
     const leanSec = (m.idle.shiftEverySec[0] + m.idle.shiftEverySec[1]) / 2;
+    const fill = (v: number) => (m.idle.fill > 1 ? Math.tanh(v * m.idle.fill) / Math.tanh(m.idle.fill) : v);
+    const ba = m.idle.bodyAxes;
     const bodyGoal: Turn = {
-      yaw: sway * 0.6 * this.sway.yaw.step(swayDt, m.idle.swaySec * 1.3) + (fm.turn ?? 0) * 0.3,
-      pitch: sway * 0.4 * this.sway.pitch.step(swayDt, m.idle.swaySec * 0.9),
-      roll: sway * this.sway.roll.step(swayDt, m.idle.swaySec) + m.idle.shift * still * this.sway.lean.step(dtMs, leanSec),
+      yaw: sway * ba.yaw * fill(this.sway.yaw.step(swayDt, m.idle.swaySec * 1.3)) + (fm.turn ?? 0) * 0.3,
+      pitch: sway * ba.pitch * fill(this.sway.pitch.step(swayDt, m.idle.swaySec * 0.9)),
+      roll: sway * ba.roll * fill(this.sway.roll.step(swayDt, m.idle.swaySec)) + m.idle.shift * still * fill(this.sway.lean.step(dtMs, leanSec)),
     };
     // the head: wander, beats with her voice, a glance aside, a nod, listening tilt, a feeling, sleepiness
     if (this.listening && this.now >= this.nextListenNod) {
@@ -253,11 +259,17 @@ export class Signals {
     // the head's own drift: every axis, irregular, more when lively
     const headSec = (m.idle.headEverySec[0] + m.idle.headEverySec[1]) / 2;
     const headAmp = m.idle.head * still * (1 + 0.6 * this.energy);
+    const ha = m.idle.headAxes;
     const drift: Turn = {
-      yaw: headAmp * this.drift.yaw.step(swayDt, headSec),
-      pitch: headAmp * 0.6 * this.drift.pitch.step(swayDt, headSec * 1.2),
-      roll: headAmp * 0.7 * this.drift.roll.step(swayDt, headSec * 1.4),
+      yaw: headAmp * ha.yaw * fill(this.drift.yaw.step(swayDt, headSec)),
+      pitch: headAmp * ha.pitch * fill(this.drift.pitch.step(swayDt, headSec * 1.2)),
+      roll: headAmp * ha.roll * fill(this.drift.roll.step(swayDt, headSec * 1.4)),
     };
+    // arms and shoulders: their own drift, the swing of the beats, the shoulders with each breath
+    const armFade = Math.exp(-dtMs / Math.max(1, m.arms.decayMs));
+    this.armBeat = { left: this.armBeat.left * armFade, right: this.armBeat.right * armFade, shoulders: this.armBeat.shoulders * armFade };
+    const armSide = (n: Noise, b: number) => clamp(m.arms.drift * still * fill(n.step(swayDt, m.arms.everySec)) + b, -1, 1);
+    const arms = { left: armSide(this.armDrift.left, this.armBeat.left), right: armSide(this.armDrift.right, this.armBeat.right) };
     // a glance eased in and out over a few hundred ms
     const gTo = this.now < this.glance.until ? this.glanceTo : { yaw: 0, pitch: 0, roll: 0 };
     const g = (k: keyof Turn) => ease(this.glanceNow[k], gTo[k], dtMs, this.glanceEase);
@@ -292,6 +304,8 @@ export class Signals {
       gaze: { x: clamp(gx + glanceEyes, -1, 1), y: clamp(gy, -1, 1) },
       head,
       body,
+      arms: awake ? arms : { left: 0, right: 0 },
+      shoulders: clamp(m.shoulders.breath * (this.state === 'asleep' ? 0.5 : 1) * Math.max(0, breath - 0.5) * 2 + this.armBeat.shoulders),
       breath,
       state: this.state,
       listening: this.listening,
@@ -312,6 +326,14 @@ export class Signals {
       // mostly down, as people stress a word
       pitch: this.beat.pitch + (0.3 + 0.7 * this.rnd()) * b.pitch * k,
       roll: this.beat.roll + (this.rnd() * 2 - 1) * b.roll * k,
+    };
+    // the arms swing with it, now one, now the other, now both; the shoulders lift a little
+    const a = this.cfg.motion.arms.beat * k;
+    const which = this.rnd();
+    this.armBeat = {
+      left: clamp(this.armBeat.left + (which < 0.66 ? a * (0.5 + 0.5 * this.rnd()) : 0), -1, 1),
+      right: clamp(this.armBeat.right + (which > 0.33 ? a * (0.5 + 0.5 * this.rnd()) : 0), -1, 1),
+      shoulders: clamp(this.armBeat.shoulders + this.cfg.motion.shoulders.beat * k * 0.5),
     };
   }
 

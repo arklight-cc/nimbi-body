@@ -38,7 +38,28 @@ export interface Motion {
    * each swaySec), leans with her weight (degrees; a turn about every shiftEverySec), and the head drifts on every
    * axis (degrees; a turn about every headEverySec). All smooth noise, livelier after talking a while.
    */
-  idle: { sway: number; swaySec: number; shift: number; shiftEverySec: [number, number]; head: number; headEverySec: [number, number] };
+  idle: {
+    sway: number;
+    swaySec: number;
+    shift: number;
+    shiftEverySec: [number, number];
+    head: number;
+    headEverySec: [number, number];
+    /** How much of `head` each axis of the head's drift gets, and of `sway` each axis of the body's. */
+    headAxes: { yaw: number; pitch: number; roll: number };
+    bodyAxes: { yaw: number; pitch: number; roll: number };
+    /**
+     * How fully the drift fills its range: 1 is plain noise (mostly about a third of it); higher pushes it out
+     * towards the edges (softly, never past them).
+     */
+    fill: number;
+  };
+  /**
+   * Arms (-1 down to 1 up, 0 resting) and shoulders (0 to 1, raised): a little drift of their own (`drift`,
+   * a turn about every `everySec`), a swing with each stressed word (`beat`), the shoulders with each breath.
+   */
+  arms: { drift: number; everySec: number; beat: number; decayMs: number };
+  shoulders: { breath: number; beat: number };
   /**
    * The eyes jump (saccades) every [min, max] seconds by up to `saccade` (of the way to the edge); while she
    * thinks (after the owner finished, before she speaks) she looks away with chance lookAwayThinking, by `away`.
@@ -84,6 +105,11 @@ export interface BodyConfig {
   /** Gestures by name, for later (the files are the model's). */
   gestures: Record<string, { file: string }>;
   motion: Motion;
+  /**
+   * How she is framed in her window, for engines that frame by zoom: zoom x the height that fits her whole,
+   * top: where the top of the model is, as a share of the height (each engine reads what it can).
+   */
+  frame?: { zoom?: number; top?: number };
 }
 
 export const defaultMotion: Motion = {
@@ -93,7 +119,7 @@ export const defaultMotion: Motion = {
   blink: { everySec: [2, 6], closeMs: 60, holdMs: 40, openMs: 100 },
   breath: { perMinute: 15, asleepPerMinute: 10 },
   drowsyLids: 0.5,
-  idle: { sway: 2, swaySec: 5, shift: 2, shiftEverySec: [8, 20], head: 4, headEverySec: [2, 4] },
+  idle: { sway: 2, swaySec: 5, shift: 2, shiftEverySec: [8, 20], head: 4, headEverySec: [2, 4], headAxes: { yaw: 1, pitch: 0.6, roll: 0.7 }, bodyAxes: { yaw: 0.6, pitch: 0.4, roll: 1 }, fill: 1 },
   gaze: { saccadeEverySec: [0.5, 2.5], saccade: 0.08, lookAwayThinking: 0.6, away: 0.5 },
   speaking: { headGain: 6, nodAtBreaks: 0.5 },
   listening: { nodChance: 0.6, nodEverySec: [2, 5], tilt: 3 },
@@ -104,6 +130,8 @@ export const defaultMotion: Motion = {
   beats: { yaw: 6, pitch: 5, roll: 4, minGapMs: 180, decayMs: 250 },
   energy: { seconds: 4, sway: 1.5 },
   glance: { everySec: [4, 10], chance: 0.5, yaw: [10, 22], holdSec: [1, 3] },
+  arms: { drift: 0.1, everySec: 6, beat: 0.3, decayMs: 600 },
+  shoulders: { breath: 0.2, beat: 0.3 },
   byFeeling: {},
 };
 
@@ -134,6 +162,7 @@ export function parseConfig(raw: unknown): BodyConfig {
     neutral: typeof raw.neutral === 'string' ? raw.neutral : '',
     gestures: (isObj(raw.gestures) ? raw.gestures : {}) as BodyConfig['gestures'],
     motion: merge(defaultMotion, raw.motion),
+    ...(isObj(raw.frame) ? { frame: raw.frame as BodyConfig['frame'] } : {}),
   };
   for (const [f, look] of Object.entries(cfg.feelings)) if (!isObj(look) || typeof look.expression !== 'string') throw new Error(`feelings.${f} wants { "expression": "<the model's name>" }`);
   const m = cfg.motion;
