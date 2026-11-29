@@ -39,13 +39,13 @@ export interface Motion {
    * How she moves, measured (2026-11-29) from a stream of an AI VTuber the owner chose, every 0.1 s over ten
    * minutes on the stream's fixed frame: six axes, each swinging back and forth across a middle that drifts,
    * each swing its own size and length, at a nearly even speed, now and then a moment's pause (src/swing.ts).
-   * `lean`: the whole upper body turned about a point at her chest (degrees; the whole avatar, about
-   * `whole.pivot`); `neck`: the head's own tilt on top of it; `turn` and `nod`: the head's turn and nod
-   * (degrees); `bob` and `sway`: the whole avatar up and down and across (head widths, `whole.headWidth`).
-   * `turnWithLean`: the face turns this x the lean as well (measured against it). `cornerSec` rounds the turns.
-   * `leanTo`: where the lean goes: `whole` x it turns the whole avatar about `whole.pivot`, `body` x it bends
-   * the upper body (the model's own body tilt, from the hips, so they stay put); a model's body tilt may show
-   * smaller than its value, so the two need not add up to 1.
+   * `lean`: how far the head is over to a side of her chest (degrees, the line from chest to head; her
+   * shoulders stay nearly level: checked 2026-11-30, the chest hardly turns with it); `neck`: the head's own tilt
+   * on top of it; `turn` and `nod`: the head's turn and nod (degrees); `bob` and `sway`: the whole avatar up and
+   * down and across (head widths, `whole.headWidth`). `turnWithLean`: the face turns this x the lean as well
+   * (measured against it). `cornerSec` rounds the turns. `leanTo`: where the lean goes: `body` x it bends the
+   * upper body (the model's own body tilt, from the hips), `whole` x it turns the whole avatar about
+   * `whole.pivot` (0 by default: turning her whole looked too much and not natural).
    * Quiet she swings nearly as much as talking (`quiet`: size and slowness), asleep much less.
    */
   swing: {
@@ -68,8 +68,8 @@ export interface Motion {
   arms: { drift: number; everySec: number; beat: number; decayMs: number; chance: number; minGapMs: number; spring: { hz: number; damping: number } };
   shoulders: { breath: number; beat: number };
   /**
-   * The whole avatar in its frame: it turns about `pivot` of the way down the frame's middle (0: top, 1:
-   * bottom; at her chest, where the measured lean turns), and `headWidth` is her head's width as a share of the
+   * The whole avatar in its frame: it turns (with `swing.leanTo.whole`) about `pivot` of the way down the
+   * frame's middle (0: top, 1: bottom), and `headWidth` is her head's width as a share of the
    * frame's height (for `bob` and `sway`; 0: the whole avatar does not move up, down or across).
    */
   whole: { pivot: number; headWidth: number };
@@ -131,7 +131,7 @@ export const defaultMotion: Motion = {
     sway: { reach: 0.058, reachSpread: 0.6, sec: 0.42, secSpread: 0.9, link: 0.5, centre: 0.05, centreKeep: 0, pause: 0.2 },
     cornerSec: 0.02,
     turnWithLean: -0.5,
-    leanTo: { whole: 1, body: 0 },
+    leanTo: { whole: 0, body: 1 },
     quiet: { size: 0.93, slow: 1.15 },
     asleep: { size: 0.3, slow: 1.5 },
   },

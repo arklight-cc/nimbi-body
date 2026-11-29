@@ -148,7 +148,7 @@ describe('the signals', () => {
 
   it('moves as the reference stream was measured: the lean swings back and forth, irregular, hardly ever still', () => {
     // the numbers measured on the stream (every 0.1 s over ten minutes) and what the defaults give back
-    const lean = sampled(new Signals(cfg, mulberry(1)), 1200, true, (p) => p.whole.roll);
+    const lean = sampled(new Signals(cfg, mulberry(1)), 1200, true, (p) => p.body.roll);
     expect(sd(lean)).toBeGreaterThan(5.2); // measured 6.2 degrees
     expect(sd(lean)).toBeLessThan(7.2);
     expect(acf(lean, 5)).toBeGreaterThan(0.35); // 0.52 after half a second
@@ -175,20 +175,20 @@ describe('the signals', () => {
   });
 
   it('quiet nearly as much as talking; asleep, small and slow; smooth all the while, never jumping', () => {
-    const talk = sampled(new Signals(cfg, mulberry(3)), 600, true, (p) => p.whole.roll);
-    const quiet = sampled(new Signals(cfg, mulberry(3)), 600, false, (p) => p.whole.roll);
+    const talk = sampled(new Signals(cfg, mulberry(3)), 600, true, (p) => p.body.roll);
+    const quiet = sampled(new Signals(cfg, mulberry(3)), 600, false, (p) => p.body.roll);
     expect(sd(quiet) / sd(talk)).toBeGreaterThan(0.8);
     expect(sd(quiet) / sd(talk)).toBeLessThan(1.05);
     const sleeper = new Signals(cfg, mulberry(3));
     sleeper.apply({ name: 'body.state', data: { state: 'asleep' } });
-    expect(sd(sampled(sleeper, 600, false, (p) => p.whole.roll)) / sd(quiet)).toBeLessThan(0.45);
+    expect(sd(sampled(sleeper, 600, false, (p) => p.body.roll)) / sd(quiet)).toBeLessThan(0.45);
     // frame by frame (20 ms): no jumps anywhere
     const s = new Signals(cfg, mulberry(4));
     let last = s.tick(20);
     let jump = 0;
     for (let f = 0; f < 30_000; f++) {
       const p = s.tick(20);
-      jump = Math.max(jump, Math.abs(p.whole.roll - last.whole.roll), Math.abs(p.head.roll - last.head.roll));
+      jump = Math.max(jump, Math.abs(p.body.roll - last.body.roll), Math.abs(p.head.roll - last.head.roll));
       last = p;
     }
     expect(jump).toBeLessThan(4.5); // the quickest measured: about 160 degrees a second, 3.2 a frame
@@ -204,10 +204,10 @@ describe('the signals', () => {
     expect(Math.max(...path.map(Math.abs))).toBeLessThan(5 * Math.exp(0.5 * 4));
   });
 
-  it('the whole avatar turns with the lean about its pivot; up, down and across in head widths; breathing goes round', () => {
+  it('the lean bends the body; the whole avatar moves up, down and across in head widths; breathing goes round', () => {
     const still = frames(new Signals(cfg, mulberry(5)), 5000);
-    expect(still.every((p) => p.whole.x === 0 && p.whole.y === 0 && p.whole.pivot === 1)).toBe(true); // no head width: it stays put
-    expect(Math.max(...still.map((p) => Math.abs(p.whole.roll)))).toBeGreaterThan(2);
+    expect(still.every((p) => p.whole.x === 0 && p.whole.y === 0 && p.whole.roll === 0 && p.whole.pivot === 1)).toBe(true); // no head width: it stays put
+    expect(Math.max(...still.map((p) => Math.abs(p.body.roll)))).toBeGreaterThan(2); // the lean bends the body
     const c = parseConfig({ engine: 'test', model: 'm', motion: { whole: { pivot: 0.3, headWidth: 0.15 } } });
     const ys = sampled(new Signals(c, mulberry(6)), 600, true, (p) => p.whole.y / 0.15);
     expect(sd(ys)).toBeGreaterThan(0.06); // measured 0.08 head widths
@@ -227,7 +227,7 @@ describe('the signals', () => {
     const ps = frames(new Signals(c, mulberry(10)), 5000);
     expect(Math.max(...ps.map((p) => Math.abs(p.body.roll)))).toBeGreaterThan(2);
     for (const p of ps) expect(p.whole.roll).toBeCloseTo(p.body.roll * 0.6, 9);
-    expect(frames(new Signals(cfg, mulberry(10)), 2000).every((p) => p.body.roll === 0)).toBe(true); // by default all on the whole avatar
+    expect(frames(new Signals(cfg, mulberry(10)), 2000).every((p) => p.whole.roll === 0)).toBe(true); // by default the whole avatar does not turn
   });
 
   it('a feeling swings wider or smaller, quicker or slower', () => {
@@ -235,7 +235,7 @@ describe('the signals', () => {
     const withFeeling = (feeling: string) => {
       const s = new Signals(c, mulberry(8));
       s.apply({ name: 'body.feeling', data: { feeling } });
-      return sampled(s, 600, false, (p) => p.whole.roll);
+      return sampled(s, 600, false, (p) => p.body.roll);
     };
     const plain = withFeeling('');
     const happy = withFeeling('happy');

@@ -2,8 +2,9 @@
  * From the window's events to a pose, frame by frame, by the settings' `motion` (no model format here).
  *
  * How she moves was measured (2026-11-29) from a stream of an AI VTuber the owner chose, every 0.1 s over ten
- * minutes on the stream's fixed frame: her whole upper body turns about a point at her chest, back and forth,
- * each swing its own size and length, at a nearly even speed, now and then a moment's pause; her head tilts,
+ * minutes on the stream's fixed frame: her head goes over to one side of her chest and the other, back and forth
+ * (her shoulders stay nearly level), each swing its own size and length, at a nearly even speed, now and then a
+ * moment's pause; her head tilts,
  * turns and nods on top of it in the same way, each on its own; the whole avatar bobs up and down and drifts a
  * little across. Talking or quiet, nearly the same. Each axis is a Swing (src/swing.ts) with the measured
  * numbers in `motion.swing`.
