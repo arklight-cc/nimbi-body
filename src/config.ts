@@ -42,7 +42,9 @@ export interface Motion {
    * `lean`: how far the head is over to a side of her chest (degrees, the line from chest to head; her
    * shoulders stay nearly level: checked 2026-11-30, the chest hardly turns with it); `neck`: the head's own tilt
    * on top of it; `turn` and `nod`: the head's turn and nod (degrees); `bob` and `sway`: the whole avatar up and
-   * down and across (head widths, `whole.headWidth`). `turnWithLean`: the face turns this x the lean as well
+   * down and across (head widths, `whole.headWidth`). `tiltWithLean`: the neck bends with the body, so the head tilts this x the lean as well (on the
+   * stream the head's tilt went with the lean, 0.82; `neck` is only what it does on its own). `turnWithLean`:
+   * the face turns this x the lean as well
    * (measured against it). `cornerSec` rounds the turns. `leanTo`: where the lean goes: `body` x it bends the
    * upper body (the model's own body tilt, from the hips), `whole` x it turns the whole avatar about
    * `whole.pivot` (0 by default: turning her whole looked too much and not natural).
@@ -57,6 +59,7 @@ export interface Motion {
     sway: SwingSettings;
     cornerSec: number;
     turnWithLean: number;
+    tiltWithLean: number;
     leanTo: { whole: number; body: number };
     quiet: { size: number; slow: number };
     asleep: { size: number; slow: number };
@@ -124,6 +127,7 @@ export const defaultMotion: Motion = {
   // measured on the reference stream (see swing above); the generator's settings that give back its numbers
   swing: {
     lean: { reach: 4.4, reachSpread: 0.6, sec: 0.45, secSpread: 0.9, link: 0.6, centre: 3.8, centreKeep: 0.2, pause: 0.22 },
+    // the head's own tilt beyond the lean (the stream's tilt less the lean: sd 4.5)
     neck: { reach: 2.7, reachSpread: 0.65, sec: 0.32, secSpread: 0.9, link: 0.6, centre: 3.1, centreKeep: 0.5, pause: 0.16 },
     turn: { reach: 1.8, reachSpread: 0.7, sec: 0.24, secSpread: 0.6, link: 0.7, centre: 7.6, centreKeep: 0.6, pause: 0.12 },
     nod: { reach: 1.8, reachSpread: 0.7, sec: 0.2, secSpread: 0.65, link: 0.3, centre: 4.6, centreKeep: 0.4, pause: 0.1 },
@@ -131,6 +135,7 @@ export const defaultMotion: Motion = {
     sway: { reach: 0.058, reachSpread: 0.6, sec: 0.42, secSpread: 0.9, link: 0.5, centre: 0.05, centreKeep: 0, pause: 0.2 },
     cornerSec: 0.02,
     turnWithLean: -0.5,
+    tiltWithLean: 1,
     leanTo: { whole: 0, body: 1 },
     quiet: { size: 0.93, slow: 1.15 },
     asleep: { size: 0.3, slow: 1.5 },

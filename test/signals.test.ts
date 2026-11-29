@@ -168,10 +168,10 @@ describe('the signals', () => {
     // the swings differ in size and length
     const amps = e.slice(1).map((x, i) => Math.abs(x - e[i]!));
     expect(pct(amps, 0.9) / pct(amps, 0.1)).toBeGreaterThan(3);
-    // the head's own tilt on top: about 4.5 degrees
+    // the head tilts with the lean and a little on its own: the stream's head tilt, sd 7.4 degrees
     const neck = sampled(new Signals(cfg, mulberry(2)), 600, true, (p) => p.head.roll);
-    expect(sd(neck)).toBeGreaterThan(3.3);
-    expect(sd(neck)).toBeLessThan(5.6);
+    expect(sd(neck)).toBeGreaterThan(6);
+    expect(sd(neck)).toBeLessThan(9);
   });
 
   it('quiet nearly as much as talking; asleep, small and slow; smooth all the while, never jumping', () => {
@@ -220,6 +220,16 @@ describe('the signals', () => {
     const breaths = still.slice(0, 200).map((p) => p.breath); // 4 s: one breath at 15 a minute
     expect(Math.max(...breaths)).toBeGreaterThan(0.99);
     expect(Math.min(...breaths)).toBeLessThan(0.01);
+  });
+
+  it('the head tilts with the body bending (the neck bends with it), and a little on its own', () => {
+    const together = parseConfig({ engine: 'test', model: 'm', motion: { swing: { tiltWithLean: 1, neck: { reach: 0, centre: 0 } } } });
+    for (const p of frames(new Signals(together, mulberry(12)), 5000)) expect(p.head.roll).toBeCloseTo(p.body.roll, 9);
+    const both = sampled(new Signals(cfg, mulberry(12)), 600, false, (p) => p.head.roll * 1000 + p.body.roll);
+    const head = both.map((v) => Math.round(v / 1000));
+    const body = sampled(new Signals(cfg, mulberry(12)), 600, false, (p) => p.body.roll);
+    const corr = mean(head.map((h, i) => (h - mean(head)) * (body[i]! - mean(body)))) / (sd(head) * sd(body));
+    expect(corr).toBeGreaterThan(0.6); // the stream: 0.82
   });
 
   it('the lean goes to the whole avatar and the upper body as leanTo says', () => {

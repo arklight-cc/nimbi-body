@@ -259,7 +259,8 @@ export class Signals {
     const head: Turn = {
       yaw: at.turn + sw.turnWithLean * at.lean + this.held.yaw,
       pitch: at.nod + this.held.pitch + nod,
-      roll: at.neck + this.held.roll,
+      // the neck bends with the body (the head tilts with the lean), and a little on its own
+      roll: sw.tiltWithLean * at.lean + at.neck + this.held.roll,
     };
     // the upper body: bent with the lean (as much as leanTo.body says), turned a little away with a feeling
     const body: Turn = { yaw: this.held.yaw * 0.2, pitch: 0, roll: at.lean * sw.leanTo.body };
