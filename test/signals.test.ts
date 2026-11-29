@@ -222,6 +222,14 @@ describe('the signals', () => {
     expect(Math.min(...breaths)).toBeLessThan(0.01);
   });
 
+  it('the lean goes to the whole avatar and the upper body as leanTo says', () => {
+    const c = parseConfig({ engine: 'test', model: 'm', motion: { swing: { leanTo: { whole: 0.6, body: 1 } } } });
+    const ps = frames(new Signals(c, mulberry(10)), 5000);
+    expect(Math.max(...ps.map((p) => Math.abs(p.body.roll)))).toBeGreaterThan(2);
+    for (const p of ps) expect(p.whole.roll).toBeCloseTo(p.body.roll * 0.6, 9);
+    expect(frames(new Signals(cfg, mulberry(10)), 2000).every((p) => p.body.roll === 0)).toBe(true); // by default all on the whole avatar
+  });
+
   it('a feeling swings wider or smaller, quicker or slower', () => {
     const c = parseConfig({ engine: 't', model: 'm', motion: { byFeeling: { happy: { sway: 1.5, tempo: 1.5 }, deflated: { sway: 0.5 } } } });
     const withFeeling = (feeling: string) => {
