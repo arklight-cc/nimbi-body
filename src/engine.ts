@@ -20,6 +20,11 @@ export interface Pose {
   head: Turn;
   /** The upper body (swaying, moving her weight). */
   body: Turn;
+  /**
+   * The whole avatar in its frame: moved by x and y (of the frame's height; x positive: screen right, y positive:
+   * down) and tilted by roll (degrees, positive: to her left), about the bottom middle of the frame.
+   */
+  whole: { x: number; y: number; roll: number };
   /** Arms: -1 (down) to 1 (up), 0 resting, each side. */
   arms: { left: number; right: number };
   /** Shoulders raised, 0 to 1. */

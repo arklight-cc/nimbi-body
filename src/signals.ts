@@ -328,6 +328,10 @@ export class Signals {
     // eye contact: the eyes turn back against the head's drift (not while glancing aside or thinking)
     const keep = this.lookingAway ? 0 : m.gaze.contact * (1 - clamp(Math.abs(this.glanceNow.yaw) / 10));
     const back = { x: (-head.yaw / m.gaze.contactDeg) * keep, y: (head.pitch / m.gaze.contactDeg) * keep };
+    // the whole avatar with her body (larger after talking a while), lifted a little with her voice
+    const wm = m.whole;
+    const boost = 1 + wm.speaking * this.energy;
+    const whole = { x: wm.x * body.yaw * boost, y: wm.y * body.pitch * boost - wm.bob * this.voice, roll: wm.roll * body.roll * boost };
     return {
       mouth: awake ? this.mouth : 0,
       expressions,
@@ -335,6 +339,7 @@ export class Signals {
       gaze: { x: clamp(gx + glanceEyes + back.x, -1, 1), y: clamp(gy + back.y, -1, 1) },
       head,
       body,
+      whole,
       arms: awake ? arms : { left: 0, right: 0 },
       shoulders,
       breath,

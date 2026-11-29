@@ -117,6 +117,22 @@ describe('the signals', () => {
     expect(Math.min(...breaths)).toBeLessThan(0.01);
   });
 
+  it('the whole avatar tilts and moves with her body, more after talking a while; still by default', () => {
+    expect(frames(new Signals(cfg), 5000).every((p) => p.whole.x === 0 && p.whole.y === 0 && p.whole.roll === 0)).toBe(true);
+    const wcfg = parseConfig({ engine: 'test', model: 'm', motion: { whole: { roll: 0.5, x: 0.01, y: 0.01, bob: 0.02, speaking: 1 } } });
+    const quiet = frames(new Signals(wcfg, mulberry(3)), 20_000);
+    for (const p of quiet) expect(p.whole.roll).toBeCloseTo(p.body.roll * 0.5, 9);
+    expect(Math.max(...quiet.map((p) => Math.abs(p.whole.x)))).toBeGreaterThan(0);
+    const talking = new Signals(wcfg, mulberry(3));
+    const loud: Pose[] = [];
+    for (let t = 0; t < 20_000; t += 20) {
+      if (t % 200 === 0) talking.apply({ name: 'speech.level', data: { level: 0.25 } });
+      loud.push(talking.tick(20));
+    }
+    const big = (ps: Pose[]) => Math.max(...ps.map((p) => Math.abs(p.whole.roll / (p.body.roll || 1))));
+    expect(big(loud)).toBeGreaterThan(big(quiet));
+  });
+
   it('listening: the head tilts; a nod when they stop; then she thinks, looking away, and looks back to speak', () => {
     // every die below the chances: nods, and looking away (no drift of its own, to see these alone)
     const s = new Signals(stillCfg, () => 0.1);
