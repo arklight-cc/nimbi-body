@@ -9,6 +9,9 @@ const cfg = parseConfig({
   motion: { blink: { everySec: [2, 2] }, byFeeling: { deflated: { headDown: 10 } } },
 });
 
+/** The same without the head's and body's own drift, to see one movement alone. */
+const stillCfg = parseConfig({ engine: 'test', model: 'm', motion: { idle: { head: 0, sway: 0, shift: 0 }, byFeeling: { deflated: { headDown: 10 } } } });
+
 /** Runs frames of 20 ms for ms and returns every pose. */
 const frames = (s: Signals, ms: number): Pose[] => {
   const out = [s.tick(0)];
@@ -81,16 +84,20 @@ describe('the signals', () => {
     const s = new Signals(cfg);
     const poses = frames(s, 30_000);
     const rolls = poses.map((p) => p.body.roll);
-    expect(Math.max(...rolls.map(Math.abs))).toBeLessThanOrEqual(1.2 + 2 + 0.01); // sway + weight
+    expect(Math.max(...rolls.map(Math.abs))).toBeLessThanOrEqual((2 + 2) * 1.15); // sway + weight, a little overshoot
     expect(Math.max(...rolls) - Math.min(...rolls)).toBeGreaterThan(1); // it does move
+    // never like a pendulum: the turning points are not evenly spaced
+    const turns = rolls.map((r, i) => (i > 0 && i < rolls.length - 1 && (r - rolls[i - 1]!) * (rolls[i + 1]! - r) < 0 ? i : -1)).filter((i) => i >= 0);
+    const gaps = turns.slice(1).map((t, i) => t - turns[i]!);
+    expect(Math.max(...gaps) / Math.min(...gaps)).toBeGreaterThan(2);
     const breaths = poses.slice(0, 200).map((p) => p.breath); // 4 s: one breath at 15 a minute
     expect(Math.max(...breaths)).toBeGreaterThan(0.99);
     expect(Math.min(...breaths)).toBeLessThan(0.01);
   });
 
   it('listening: the head tilts; a nod when they stop; then she thinks, looking away, and looks back to speak', () => {
-    // every die below the chances: nods, and looking away
-    const s = new Signals(cfg, () => 0.1);
+    // every die below the chances: nods, and looking away (no drift of its own, to see these alone)
+    const s = new Signals(stillCfg, () => 0.1);
     s.apply({ name: 'hear.start', data: {} });
     const listening = run(s, 1000);
     expect(listening.listening).toBe(true);
@@ -107,7 +114,7 @@ describe('the signals', () => {
   });
 
   it('no nod and no looking away when the dice say no; a feeling lowers the head', () => {
-    const s = new Signals(cfg, dice(0.99));
+    const s = new Signals(stillCfg, dice(0.99));
     s.apply({ name: 'hear.start', data: {} });
     run(s, 500);
     s.apply({ name: 'hear.stop', data: {} });

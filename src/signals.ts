@@ -39,6 +39,37 @@ export class Spring {
   }
 }
 
+/**
+ * Smooth irregular motion (fractal value noise): a few layers of smoothly joined random values, each faster
+ * and smaller than the last, so it never repeats like a pendulum and has no sudden turns. About -1 to 1.
+ */
+export class Noise {
+  private readonly layers: { points: number[]; at: number }[];
+  constructor(
+    private readonly rnd: () => number,
+    layers = 3,
+  ) {
+    this.layers = Array.from({ length: layers }, () => ({ points: [rnd() * 2 - 1, rnd() * 2 - 1], at: rnd() }));
+  }
+  /** Moves on by dtMs, one turn of the slowest layer taking periodSec on average. */
+  step(dtMs: number, periodSec: number): number {
+    let sum = 0;
+    let norm = 0;
+    this.layers.forEach((l, i) => {
+      // each layer 2.3 times quicker and half as large as the one before
+      l.at += dtMs / 1000 / (periodSec / 2.3 ** i);
+      while (l.at >= 1) {
+        l.at -= 1;
+        l.points = [l.points[1]!, this.rnd() * 2 - 1];
+      }
+      const t = l.at * l.at * l.at * (l.at * (l.at * 6 - 15) + 10); // smootherstep: no corners
+      sum += (l.points[0]! + (l.points[1]! - l.points[0]!) * t) * 0.5 ** i;
+      norm += 0.5 ** i;
+    });
+    return sum / norm;
+  }
+}
+
 /** A value that drifts to a new random target every [min, max] seconds, smoothly. */
 class Wander {
   value = 0;
@@ -82,7 +113,6 @@ export class Signals {
   private nextBlinkMs: number;
   private blinkMs = -1;
   private breathT = 0;
-  private swayT = 0;
   /** A nod going on: ms into it, or -1. */
   private nodMs = -1;
   private nextListenNod = 0;
@@ -91,9 +121,13 @@ export class Signals {
   private lastBeat = -1e9;
   /** A glance aside: its yaw, until when; and when to think of the next one. */
   private glance = { yaw: 0, until: 0, next: 0 };
-  private readonly lean: Wander;
-  private readonly headYaw: Wander;
-  private readonly headPitch: Wander;
+  /** The body's sway and lean, the head's own drift: each axis its own noise. */
+  private readonly sway: { yaw: Noise; pitch: Noise; roll: Noise; lean: Noise };
+  private readonly drift: { yaw: Noise; pitch: Noise; roll: Noise };
+  /** A glance's turn, eased in and out (not jumped), each at its own pace. */
+  private glanceNow: Turn = { yaw: 0, pitch: 0, roll: 0 };
+  private glanceTo: Turn = { yaw: 0, pitch: 0, roll: 0 };
+  private glanceEase = 400;
   private readonly gazeX: Wander;
   private readonly gazeY: Wander;
   private readonly head = { yaw: new Spring(), pitch: new Spring(), roll: new Spring() };
@@ -108,9 +142,8 @@ export class Signals {
     this.nextBlinkMs = this.blinkGap();
     this.glance.next = this.gap(cfg.motion.glance.everySec);
     // weight moves slowly; the head drifts; the eyes jump (a saccade takes tens of ms)
-    this.lean = new Wander(rnd, 1500);
-    this.headYaw = new Wander(rnd, 600);
-    this.headPitch = new Wander(rnd, 600);
+    this.sway = { yaw: new Noise(rnd), pitch: new Noise(rnd), roll: new Noise(rnd), lean: new Noise(rnd, 2) };
+    this.drift = { yaw: new Noise(rnd), pitch: new Noise(rnd), roll: new Noise(rnd) };
     this.gazeX = new Wander(rnd, 30);
     this.gazeY = new Wander(rnd, 30);
   }
@@ -191,15 +224,15 @@ export class Signals {
     const perMin = this.state === 'asleep' ? m.breath.asleepPerMinute : m.breath.perMinute;
     this.breathT = (this.breathT + (dtMs / 60_000) * perMin) % 1;
     const breath = (1 - Math.cos(this.breathT * 2 * Math.PI)) / 2;
-    // the body: a sway (larger after talking a while, quicker when glad), her weight moved now and then
+    // the body: an irregular sway (larger after talking a while, quicker when glad), her weight moved now and then
     const still = this.state === 'asleep' ? 0.3 : 1;
     const sway = m.idle.sway * (fm.sway ?? 1) * (1 + m.energy.sway * this.energy) * still;
-    this.swayT = (this.swayT + (dtMs / (m.idle.swaySec * 1000)) * (fm.tempo ?? 1)) % 1;
-    const lean = this.lean.step(dtMs, m.idle.shift * still, m.idle.shiftEverySec);
+    const swayDt = dtMs * (fm.tempo ?? 1) * (1 + 0.5 * this.energy);
+    const leanSec = (m.idle.shiftEverySec[0] + m.idle.shiftEverySec[1]) / 2;
     const bodyGoal: Turn = {
-      yaw: sway * 0.5 * Math.sin(this.swayT * 2 * Math.PI * 0.5) + (fm.turn ?? 0) * 0.3,
-      pitch: sway * 0.3 * Math.sin(this.swayT * 2 * Math.PI + 1),
-      roll: sway * Math.sin(this.swayT * 2 * Math.PI) + lean,
+      yaw: sway * 0.6 * this.sway.yaw.step(swayDt, m.idle.swaySec * 1.3) + (fm.turn ?? 0) * 0.3,
+      pitch: sway * 0.4 * this.sway.pitch.step(swayDt, m.idle.swaySec * 0.9),
+      roll: sway * this.sway.roll.step(swayDt, m.idle.swaySec) + m.idle.shift * still * this.sway.lean.step(dtMs, leanSec),
     };
     // the head: wander, beats with her voice, a glance aside, a nod, listening tilt, a feeling, sleepiness
     if (this.listening && this.now >= this.nextListenNod) {
@@ -217,14 +250,23 @@ export class Signals {
     }
     const down = (this.state === 'asleep' ? m.asleepHeadDown : this.state === 'drowsy' ? m.drowsyHeadDown : 0) + (fm.headDown ?? 0);
     const tilt = (this.listening ? m.listening.tilt : 0) + (fm.tilt ?? 0);
-    const wanderYaw = this.headYaw.step(dtMs, m.idle.head * still, m.idle.headEverySec);
-    const wanderPitch = this.headPitch.step(dtMs, m.idle.head * 0.6 * still, m.idle.headEverySec);
-    const glancing = this.now < this.glance.until;
+    // the head's own drift: every axis, irregular, more when lively
+    const headSec = (m.idle.headEverySec[0] + m.idle.headEverySec[1]) / 2;
+    const headAmp = m.idle.head * still * (1 + 0.6 * this.energy);
+    const drift: Turn = {
+      yaw: headAmp * this.drift.yaw.step(swayDt, headSec),
+      pitch: headAmp * 0.6 * this.drift.pitch.step(swayDt, headSec * 1.2),
+      roll: headAmp * 0.7 * this.drift.roll.step(swayDt, headSec * 1.4),
+    };
+    // a glance eased in and out over a few hundred ms
+    const gTo = this.now < this.glance.until ? this.glanceTo : { yaw: 0, pitch: 0, roll: 0 };
+    const g = (k: keyof Turn) => ease(this.glanceNow[k], gTo[k], dtMs, this.glanceEase);
+    this.glanceNow = { yaw: g('yaw'), pitch: g('pitch'), roll: g('roll') };
     const headGoal: Turn = {
-      yaw: wanderYaw + this.beat.yaw + (glancing ? this.glance.yaw : 0) + (fm.turn ?? 0),
+      yaw: drift.yaw + this.beat.yaw + this.glanceNow.yaw + (fm.turn ?? 0),
       // her voice lifts the head a little as she speaks (speaking up, not down)
-      pitch: wanderPitch + down + nod + this.beat.pitch - this.voice * m.speaking.headGain * 0.3,
-      roll: tilt + this.beat.roll,
+      pitch: drift.pitch + down + nod + this.beat.pitch + this.glanceNow.pitch - this.voice * m.speaking.headGain * 0.3,
+      roll: drift.roll + tilt + this.beat.roll + this.glanceNow.roll,
     };
     const hs = m.spring.head;
     const bs = m.spring.body;
@@ -242,7 +284,7 @@ export class Signals {
     if (this.thinking && this.now - this.thinkingSince > 4000) this.stopThinking();
     const gx = this.gazeX.step(dtMs, this.lookingAway ? 0 : m.gaze.saccade, m.gaze.saccadeEverySec, 0);
     const gy = this.gazeY.step(dtMs, this.lookingAway ? 0 : m.gaze.saccade * 0.6, m.gaze.saccadeEverySec, 0);
-    const glanceEyes = glancing ? Math.sign(this.glance.yaw) * 0.4 : 0;
+    const glanceEyes = clamp(this.glanceNow.yaw / 40, -0.5, 0.5);
     return {
       mouth: awake ? this.mouth : 0,
       expressions,
@@ -262,7 +304,8 @@ export class Signals {
   /** A stressed word: the head thrown a little, more the louder (and the livelier her feeling). */
   private beatNow(level: number) {
     const b = this.cfg.motion.beats;
-    const k = clamp(level * this.cfg.motion.mouth.gain) * (this.cfg.motion.byFeeling[this.feeling]?.lively ?? 1);
+    // not every stressed word alike: some small, some big
+    const k = clamp(level * this.cfg.motion.mouth.gain) * (this.cfg.motion.byFeeling[this.feeling]?.lively ?? 1) * (0.4 + 0.8 * this.rnd());
     this.lastBeat = this.now;
     this.beat = {
       yaw: this.beat.yaw + (this.rnd() * 2 - 1) * b.yaw * k,
@@ -279,7 +322,11 @@ export class Signals {
     this.glance.next = this.now + this.gap(g.everySec);
     if (!awake || this.listening || this.level > 0 || this.thinking || this.rnd() >= g.chance) return;
     const side = this.rnd() < 0.5 ? -1 : 1;
-    this.glance.yaw = side * (g.yaw[0] + (g.yaw[1] - g.yaw[0]) * this.rnd());
+    const yaw = side * (g.yaw[0] + (g.yaw[1] - g.yaw[0]) * this.rnd());
+    this.glance.yaw = yaw;
+    // not only sideways: a little up or down, and the head follows with a tilt
+    this.glanceTo = { yaw, pitch: (this.rnd() * 2 - 1) * Math.abs(yaw) * 0.35, roll: -yaw * (0.1 + 0.25 * this.rnd()) };
+    this.glanceEase = 250 + 400 * this.rnd();
     this.glance.until = this.now + this.gap(g.holdSec);
   }
 

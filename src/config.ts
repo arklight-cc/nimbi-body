@@ -34,8 +34,9 @@ export interface Motion {
   /** How closed the lids rest when drowsy (0 to 1). */
   drowsyLids: number;
   /**
-   * Standing still is not still: the body sways (degrees, a period in seconds), moves its weight now and then
-   * (to a new lean every [min, max] seconds), and the head wanders a little.
+   * Standing still is not still, and never like a pendulum: the body sways irregularly (degrees; about a turn
+   * each swaySec), leans with her weight (degrees; a turn about every shiftEverySec), and the head drifts on every
+   * axis (degrees; a turn about every headEverySec). All smooth noise, livelier after talking a while.
    */
   idle: { sway: number; swaySec: number; shift: number; shiftEverySec: [number, number]; head: number; headEverySec: [number, number] };
   /**
@@ -92,14 +93,14 @@ export const defaultMotion: Motion = {
   blink: { everySec: [2, 6], closeMs: 60, holdMs: 40, openMs: 100 },
   breath: { perMinute: 15, asleepPerMinute: 10 },
   drowsyLids: 0.5,
-  idle: { sway: 1.2, swaySec: 5, shift: 2, shiftEverySec: [8, 20], head: 1.5, headEverySec: [1, 3] },
+  idle: { sway: 2, swaySec: 5, shift: 2, shiftEverySec: [8, 20], head: 4, headEverySec: [2, 4] },
   gaze: { saccadeEverySec: [0.5, 2.5], saccade: 0.08, lookAwayThinking: 0.6, away: 0.5 },
   speaking: { headGain: 6, nodAtBreaks: 0.5 },
   listening: { nodChance: 0.6, nodEverySec: [2, 5], tilt: 3 },
   nod: { deg: 8, ms: 450 },
   drowsyHeadDown: 6,
   asleepHeadDown: 15,
-  spring: { head: { hz: 2.2, damping: 0.45 }, body: { hz: 1, damping: 0.5 } },
+  spring: { head: { hz: 1.6, damping: 0.55 }, body: { hz: 1, damping: 0.6 } },
   beats: { yaw: 6, pitch: 5, roll: 4, minGapMs: 180, decayMs: 250 },
   energy: { seconds: 4, sway: 1.5 },
   glance: { everySec: [4, 10], chance: 0.5, yaw: [10, 22], holdSec: [1, 3] },
