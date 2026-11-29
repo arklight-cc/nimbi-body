@@ -45,7 +45,7 @@ export interface Motion {
    * down and across (head widths, `whole.headWidth`). `tiltWithLean`: the neck bends with the body, so the head tilts this x the lean as well (on the
    * stream the head's tilt went with the lean, 0.82; `neck` is only what it does on its own). `turnWithLean`:
    * the face turns this x the lean as well
-   * (measured against it). `cornerSec` rounds the turns. `leanTo`: where the lean goes: `body` x it bends the
+   * (measured against it). `cornerSec` rounds the turns; `ease` (0 to 1) slows her into the end of a swing and out of its start. `leanTo`: where the lean goes: `body` x it bends the
    * upper body (the model's own body tilt, from the hips), `whole` x it turns the whole avatar about
    * `whole.pivot` (0 by default: turning her whole looked too much and not natural).
    * Quiet she swings nearly as much as talking (`quiet`: size and slowness), asleep much less.
@@ -58,6 +58,7 @@ export interface Motion {
     bob: SwingSettings;
     sway: SwingSettings;
     cornerSec: number;
+    ease: number;
     turnWithLean: number;
     tiltWithLean: number;
     /** The whole avatar slides a little with the lean, the same way: head widths per degree (the stream's chest: 0.003). */
@@ -140,6 +141,8 @@ export const defaultMotion: Motion = {
     sway: { reach: 0, reachSpread: 0.6, sec: 0.42, secSpread: 0.9, link: 0.5, centre: 0, centreKeep: 0, pause: 0.2 },
     // turns rounded over 0.15 s (2026-11-30, the owner: jerky; at 0.02 s she started and stopped at once)
     cornerSec: 0.15,
+    // slowing into the end of a swing, staying, then out the other way, as a spring settles (2026-11-30, the owner)
+    ease: 0.8,
     turnWithLean: -0.5,
     tiltWithLean: 1,
     slideWithLean: 0.003,

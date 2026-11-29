@@ -240,7 +240,7 @@ export class Signals {
     const mode = asleep ? sw.asleep : this.level > 0 ? { size: 1, slow: 1 } : sw.quiet;
     this.size = ease(this.size, mode.size * (fm.sway ?? 1), dtMs, 600);
     this.slow = ease(this.slow, mode.slow / (fm.tempo ?? 1), dtMs, 600);
-    const at = Object.fromEntries(AXES.map((k) => [k, this.swings[k].step(dtMs, sw[k], this.size, this.slow, sw.cornerSec)])) as Record<(typeof AXES)[number], number>;
+    const at = Object.fromEntries(AXES.map((k) => [k, this.swings[k].step(dtMs, sw[k], this.size, this.slow, sw.cornerSec, sw.ease)])) as Record<(typeof AXES)[number], number>;
     // listening: nods now and then
     if (this.listening && this.now >= this.nextListenNod) {
       if (this.rnd() < m.listening.nodChance) this.nod();

@@ -195,6 +195,46 @@ describe('the signals', () => {
     expect(jump).toBeLessThan(4.5); // the quickest measured: about 160 degrees a second, 3.2 a frame
   });
 
+  it('eased: she slows into the end of a swing, stays a moment, and sets off slowly', () => {
+    const sw = new Swing(mulberry(13));
+    const set = { reach: 5, reachSpread: 0.5, sec: 0.6, secSpread: 0.3, link: 0, centre: 0, centreKeep: 0, pause: 0.2 };
+    const path = Array.from({ length: 30_000 }, () => sw.step(10, set, 1, 1, 0.05, 1));
+    const speed = path.slice(1).map((x, i) => Math.abs(x - path[i]!) * 100);
+    // just before she turns back (the last 0.1 s) she is slow; as she crosses the middle, fast
+    const d = path.slice(1).map((x, i) => x - path[i]!);
+    const turns = d.map((x, i) => (i > 0 && x * d[i - 1]! < 0 ? i : -1)).filter((i) => i > 20);
+    const before = turns.flatMap((i) => speed.slice(i - 10, i));
+    const crossing = speed.filter((_, i) => Math.abs(path[i]!) < 1);
+    expect(mean(before)).toBeLessThan(mean(crossing) * 0.4);
+    // still for a moment at most ends
+    let stays = 0;
+    for (let i = 10; i < speed.length; i++) if (speed[i]! < 0.2 && speed[i - 10]! >= 0.2) stays++;
+    expect(stays / 300).toBeGreaterThan(0.8); // most swings (about 1.2 a second)
+  });
+
+  it('no trembling: nothing turns back and forth by a hair from frame to frame', () => {
+    const s = new Signals(parseConfig({ engine: 't', model: 'm', motion: { whole: { headWidth: 0.136 } } }), mulberry(14));
+    const ps: Pose[] = [];
+    for (let f = 0; f < 60 * 120; f++) {
+      if (f % 4 === 0) s.apply({ name: 'speech.level', data: { level: f % 8 === 0 ? 0.25 : 0.05 } });
+      ps.push(s.tick(1000 / 60));
+    }
+    for (const pick of [(p: Pose) => p.head.yaw, (p: Pose) => p.head.pitch, (p: Pose) => p.head.roll, (p: Pose) => p.body.roll, (p: Pose) => p.whole.x, (p: Pose) => p.whole.y, (p: Pose) => p.arms.left, (p: Pose) => p.shoulders]) {
+      const v = ps.map(pick);
+      const d = v.slice(1).map((x, i) => x - v[i]!);
+      const range = Math.max(...v) - Math.min(...v) || 1;
+      let tiny = 0;
+      for (let i = 1; i < d.length; i++) {
+        if (d[i]! * d[i - 1]! >= 0) continue;
+        let j = i;
+        let run = 0;
+        while (j < d.length && Math.sign(d[j]!) === Math.sign(d[i]!)) run += Math.abs(d[j++]!);
+        if (j - i <= 3 && run < range * 0.01) tiny++;
+      }
+      expect(tiny / 120).toBeLessThan(0.1); // under one in ten seconds
+    }
+  });
+
   it('a swing goes over the middle to the other side each time, never past where it goes', () => {
     const sw = new Swing(mulberry(9));
     const set = { reach: 5, reachSpread: 0.5, sec: 0.5, secSpread: 0.5, link: 0.5, centre: 0, centreKeep: 0, pause: 0 };
