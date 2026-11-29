@@ -133,6 +133,18 @@ describe('the signals', () => {
     expect(big(loud)).toBeGreaterThan(big(quiet));
   });
 
+  it('moving across, the whole avatar sinks on the way and comes up at the ends', () => {
+    const s = new Signals(parseConfig({ engine: 'test', model: 'm', motion: { whole: { roll: 0.5, dip: 0.01 } } }), mulberry(5));
+    const ps = frames(s, 20_000).slice(50);
+    expect(Math.min(...ps.map((p) => p.whole.y))).toBeGreaterThanOrEqual(0);
+    // lowest where the tilt changes fastest, highest where it turns back
+    const speed = ps.slice(1).map((p, i) => Math.abs(p.whole.roll - ps[i]!.whole.roll));
+    const fast = ps.slice(1).filter((_, i) => speed[i]! > Math.max(...speed) * 0.7).map((p) => p.whole.y);
+    const slow = ps.slice(1).filter((_, i) => speed[i]! < Math.max(...speed) * 0.1).map((p) => p.whole.y);
+    const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    expect(avg(fast)).toBeGreaterThan(avg(slow) * 3);
+  });
+
   it('listening: the head tilts; a nod when they stop; then she thinks, looking away, and looks back to speak', () => {
     // every die below the chances: nods, and looking away (no drift of its own, to see these alone)
     const s = new Signals(stillCfg, () => 0.1);

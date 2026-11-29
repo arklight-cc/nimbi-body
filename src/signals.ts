@@ -138,6 +138,9 @@ export class Signals {
   private readonly gazeY: Wander;
   private readonly head = { yaw: new Spring(), pitch: new Spring(), roll: new Spring() };
   private readonly body = { yaw: new Spring(), pitch: new Spring(), roll: new Spring() };
+  /** The whole avatar's last tilt and how fast it has been moving (degrees a second, eased), for the dip. */
+  private wholeWas: number | null = null;
+  private wholeSpeed = 0;
 
   constructor(
     private readonly cfg: BodyConfig,
@@ -331,7 +334,14 @@ export class Signals {
     // the whole avatar with her body (larger after talking a while), lifted a little with her voice
     const wm = m.whole;
     const boost = 1 + wm.speaking * this.energy;
-    const whole = { x: wm.x * body.yaw * boost, y: wm.y * body.pitch * boost - wm.bob * this.voice, roll: wm.roll * body.roll * boost, pivot: wm.pivot };
+    const roll = wm.roll * body.roll * boost;
+    // moving across, she sinks a little on the way and comes up at the end (weight moved, not slid)
+    if (dtMs > 0) {
+      const speed = this.wholeWas === null ? 0 : Math.abs(roll - this.wholeWas) / (dtMs / 1000);
+      this.wholeSpeed = ease(this.wholeSpeed, speed, dtMs, 150);
+      this.wholeWas = roll;
+    }
+    const whole = { x: wm.x * body.yaw * boost, y: wm.y * body.pitch * boost - wm.bob * this.voice + wm.dip * this.wholeSpeed, roll, pivot: wm.pivot };
     return {
       mouth: awake ? this.mouth : 0,
       expressions,
