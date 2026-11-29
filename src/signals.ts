@@ -203,6 +203,18 @@ export class Signals {
     }
   }
 
+  /**
+   * The window is gone (the core stopped): no more events will say she stopped talking, so she is at rest now,
+   * mouth closed, not listening or thinking, her usual face. On coming back the window sends the state again.
+   */
+  offline(): void {
+    this.level = 0;
+    this.listening = false;
+    if (this.thinking) this.stopThinking();
+    this.glance.until = 0;
+    this.apply({ name: 'body.feeling', data: { feeling: '' } });
+  }
+
   /** The pose after dtMs more. */
   tick(dtMs: number): Pose {
     this.now += dtMs;

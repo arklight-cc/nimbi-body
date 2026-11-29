@@ -58,6 +58,20 @@ describe('the signals', () => {
     expect(run(s, 1000).mouth).toBe(0);
   });
 
+  it('the window gone mid-sentence: the mouth closes and she is at rest', () => {
+    const s = new Signals(cfg, () => 0.9);
+    s.apply({ name: 'body.feeling', data: { feeling: 'happy' } });
+    s.apply({ name: 'hear.start', data: {} });
+    s.apply({ name: 'speech.level', data: { level: 0.2 } });
+    run(s, 100);
+    s.offline();
+    const p = run(s, 2000);
+    expect(p.mouth).toBe(0);
+    expect(p.speaking).toBe(false);
+    expect(p.listening).toBe(false);
+    expect(p.expressions).toEqual({ neutral: 1 });
+  });
+
   it('fades to the look of each feeling; an unknown one shows neutral', () => {
     const s = new Signals(cfg);
     expect(s.tick(0).expressions).toEqual({ neutral: 1 });

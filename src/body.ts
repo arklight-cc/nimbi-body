@@ -34,7 +34,11 @@ export class Body {
     o: { token: string; clock?: FrameClock; onStatus?: (s: ClientStatus, why?: string) => void; WebSocketImpl?: typeof WebSocket },
   ) {
     this.signals = new Signals(cfg);
-    this.client = new WindowClient({ url: cfg.window.url, token: o.token, onEvent: (e) => this.signals.apply(e), onStatus: o.onStatus, WebSocketImpl: o.WebSocketImpl });
+    this.client = new WindowClient({ url: cfg.window.url, token: o.token, onEvent: (e) => this.signals.apply(e), onStatus: (s, why) => {
+        // not connected (the core stopped or restarts): at rest until it is back (2026-11-29, the owner: her mouth stayed half open)
+        if (s !== 'connected') this.signals.offline();
+        o.onStatus?.(s, why);
+      }, WebSocketImpl: o.WebSocketImpl });
     this.clock = o.clock ?? animationFrames;
   }
 
