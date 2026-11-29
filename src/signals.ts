@@ -260,10 +260,10 @@ export class Signals {
       pitch: at.nod + this.held.pitch + nod,
       roll: at.neck + this.held.roll,
     };
-    // the upper body itself: turned a little away with a feeling (the lean is the whole avatar's)
-    const body: Turn = { yaw: this.held.yaw * 0.2, pitch: 0, roll: 0 };
+    // the upper body: bent with the lean (as much as leanTo.body says), turned a little away with a feeling
+    const body: Turn = { yaw: this.held.yaw * 0.2, pitch: 0, roll: at.lean * sw.leanTo.body };
     const wm = m.whole;
-    const whole = { x: at.sway * wm.headWidth, y: at.bob * wm.headWidth, roll: at.lean, pivot: wm.pivot };
+    const whole = { x: at.sway * wm.headWidth, y: at.bob * wm.headWidth, roll: at.lean * sw.leanTo.whole, pivot: wm.pivot };
     // arms and shoulders: their own drift, the swing with stronger words, the shoulders with each breath
     const armFade = Math.exp(-dtMs / Math.max(1, m.arms.decayMs));
     this.armBeat = { left: this.armBeat.left * armFade, right: this.armBeat.right * armFade, shoulders: this.armBeat.shoulders * armFade };

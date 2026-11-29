@@ -43,6 +43,9 @@ export interface Motion {
    * `whole.pivot`); `neck`: the head's own tilt on top of it; `turn` and `nod`: the head's turn and nod
    * (degrees); `bob` and `sway`: the whole avatar up and down and across (head widths, `whole.headWidth`).
    * `turnWithLean`: the face turns this x the lean as well (measured against it). `cornerSec` rounds the turns.
+   * `leanTo`: where the lean goes: `whole` x it turns the whole avatar about `whole.pivot`, `body` x it bends
+   * the upper body (the model's own body tilt, from the hips, so they stay put); a model's body tilt may show
+   * smaller than its value, so the two need not add up to 1.
    * Quiet she swings nearly as much as talking (`quiet`: size and slowness), asleep much less.
    */
   swing: {
@@ -54,6 +57,7 @@ export interface Motion {
     sway: SwingSettings;
     cornerSec: number;
     turnWithLean: number;
+    leanTo: { whole: number; body: number };
     quiet: { size: number; slow: number };
     asleep: { size: number; slow: number };
   };
@@ -127,6 +131,7 @@ export const defaultMotion: Motion = {
     sway: { reach: 0.058, reachSpread: 0.6, sec: 0.42, secSpread: 0.9, link: 0.5, centre: 0.05, centreKeep: 0, pause: 0.2 },
     cornerSec: 0.02,
     turnWithLean: -0.5,
+    leanTo: { whole: 1, body: 0 },
     quiet: { size: 0.93, slow: 1.15 },
     asleep: { size: 0.3, slow: 1.5 },
   },
