@@ -206,6 +206,15 @@ describe('the signals', () => {
     expect(polar.middle).toBeLessThan(even.middle);
   });
 
+  it('eye contact: the eyes turn back against the head, so they stay on you', () => {
+    const c = parseConfig({ engine: 't', model: 'm', motion: { idle: { head: 0 }, glance: { chance: 0 }, gaze: { saccade: 0, contact: 1, contactDeg: 30 }, byFeeling: { sulky: { turn: -15 } } } });
+    const s = new Signals(c);
+    s.apply({ name: 'body.feeling', data: { feeling: 'sulky' } });
+    const p = run(s, 3000);
+    expect(p.head.yaw).toBeLessThan(-12);
+    expect(p.gaze.x).toBeCloseTo(-p.head.yaw / 30, 2); // back towards you
+  });
+
   it('stops thinking by itself after a while', () => {
     const s = new Signals(cfg, () => 0.1);
     s.apply({ name: 'hear.stop', data: {} });

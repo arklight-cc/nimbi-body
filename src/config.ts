@@ -69,7 +69,12 @@ export interface Motion {
    * The eyes jump (saccades) every [min, max] seconds by up to `saccade` (of the way to the edge); while she
    * thinks (after the owner finished, before she speaks) she looks away with chance lookAwayThinking, by `away`.
    */
-  gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number };
+  /**
+   * `contact` (0 to 1): how much the eyes stay on you while the head drifts (they turn back against it, as
+   * people keep eye contact; `contactDeg`: the head's turn the eyes can fully make up for). Not during a glance
+   * aside or while thinking.
+   */
+  gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; contactDeg: number };
   /** Speaking: the head moves with her voice (degrees at full level), and nods at the end of a sentence with chance. */
   speaking: { headGain: number; nodAtBreaks: number };
   /** Listening: a nod when they stop with chance nodChance, and now and then while they go on; the head tilted. */
@@ -125,7 +130,7 @@ export const defaultMotion: Motion = {
   breath: { perMinute: 15, asleepPerMinute: 10 },
   drowsyLids: 0.5,
   idle: { sway: 2, swaySec: 5, shift: 2, shiftEverySec: [8, 20], head: 4, headEverySec: [2, 4], headAxes: { yaw: 1, pitch: 0.6, roll: 0.7 }, bodyAxes: { yaw: 0.6, pitch: 0.4, roll: 1 }, fill: 1, poles: 1 },
-  gaze: { saccadeEverySec: [0.5, 2.5], saccade: 0.08, lookAwayThinking: 0.6, away: 0.5 },
+  gaze: { saccadeEverySec: [0.5, 2.5], saccade: 0.08, lookAwayThinking: 0.6, away: 0.5, contact: 0, contactDeg: 30 },
   speaking: { headGain: 6, nodAtBreaks: 0.5 },
   listening: { nodChance: 0.6, nodEverySec: [2, 5], tilt: 3 },
   nod: { deg: 8, ms: 450 },

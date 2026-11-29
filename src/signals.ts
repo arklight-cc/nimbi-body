@@ -304,11 +304,14 @@ export class Signals {
     const gx = this.gazeX.step(dtMs, this.lookingAway ? 0 : m.gaze.saccade, m.gaze.saccadeEverySec, 0);
     const gy = this.gazeY.step(dtMs, this.lookingAway ? 0 : m.gaze.saccade * 0.6, m.gaze.saccadeEverySec, 0);
     const glanceEyes = clamp(this.glanceNow.yaw / 40, -0.5, 0.5);
+    // eye contact: the eyes turn back against the head's drift (not while glancing aside or thinking)
+    const keep = this.lookingAway ? 0 : m.gaze.contact * (1 - clamp(Math.abs(this.glanceNow.yaw) / 10));
+    const back = { x: (-head.yaw / m.gaze.contactDeg) * keep, y: (head.pitch / m.gaze.contactDeg) * keep };
     return {
       mouth: awake ? this.mouth : 0,
       expressions,
       eyesClosed: this.eyes(dtMs),
-      gaze: { x: clamp(gx + glanceEyes, -1, 1), y: clamp(gy, -1, 1) },
+      gaze: { x: clamp(gx + glanceEyes + back.x, -1, 1), y: clamp(gy + back.y, -1, 1) },
       head,
       body,
       arms: awake ? arms : { left: 0, right: 0 },
