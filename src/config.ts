@@ -65,9 +65,10 @@ export interface Motion {
     settleSec: number;
     /**
      * The body follows the head a moment later (motion tips for 2D avatars: head and body at once looks robotic):
-     * `sec` the lag (0.02 or less: none), `yaw` how much of the head's turn the body turns too.
+     * `sec` the lag (0.02 or less: none), `yaw` how much of the head's turn the body turns too; the whole avatar
+     * (`leanTo.whole`) follows the body `wholeSec` later still: head, upper body, all of her, in that order.
      */
-    follow: { sec: number; yaw: number };
+    follow: { sec: number; yaw: number; wholeSec: number };
     /** Her weight shifts slowly as well: the lean's middle drifts by `deg` over about `sec` (irregular, not a rhythm). */
     drift: { deg: number; sec: number };
     turnWithLean: number;
@@ -168,12 +169,13 @@ export const defaultMotion: Motion = {
     // a little past the end and back (2026-11-30, the owner asked to try what the motion tips for 2D avatars say)
     overshoot: 0.08,
     settleSec: 0.3,
-    follow: { sec: 0.15, yaw: 0.3 },
+    // head, then the upper body 0.15 s later, then the whole of her another 0.15 s later (2026-11-30, the owner)
+    follow: { sec: 0.15, yaw: 0.65, wholeSec: 0.15 },
     drift: { deg: 1.5, sec: 25 },
     turnWithLean: -0.5,
     tiltWithLean: 1,
     slideWithLean: 0.003,
-    leanTo: { whole: 0, body: 1 },
+    leanTo: { whole: 0.4, body: 1 },
     // not speaking, she moves less (2026-11-30, the owner: like the second character of the game stream, who
     // moved 1.2 to 1.45 times as much while speaking)
     quiet: { size: 0.78, slow: 1.15 },

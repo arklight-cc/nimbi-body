@@ -139,7 +139,7 @@ export class Signals {
   private readonly gazeX: Wander;
   private readonly gazeY: Wander;
   /** The body follows the head a moment later (its tilt and a little of its turn). */
-  private readonly bodyFollow = { roll: new Spring(), yaw: new Spring() };
+  private readonly bodyFollow = { roll: new Spring(), yaw: new Spring(), whole: new Spring() };
   /** The head's nodding, all of it together, smoothed a little (a nod on a word on top of a swing: no flicker). */
   private readonly pitchSmooth = new Spring();
   /** Her weight shifting slowly under the swings. */
@@ -299,8 +299,11 @@ export class Signals {
     };
     // the upper body: bent with the lean (as much as leanTo.body says) and turned a little with the head, a
     // moment after the head (head and body at once looks robotic: motion tips for 2D avatars); away a little with a feeling
-    const follow = (sp: Spring, v: number) => (sw.follow.sec > 0.02 ? sp.step(v, dtMs, 1 / (2 * Math.PI * sw.follow.sec), 1) : v);
+    const lagged = (sp: Spring, v: number, sec: number) => (sec > 0.02 ? sp.step(v, dtMs, 1 / (2 * Math.PI * sec), 1) : v);
+    const follow = (sp: Spring, v: number) => lagged(sp, v, sw.follow.sec);
     const bent = follow(this.bodyFollow.roll, at.lean);
+    // the whole of her follows the upper body a moment later again
+    const all = lagged(this.bodyFollow.whole, bent, sw.follow.wholeSec);
     const body: Turn = {
       yaw: follow(this.bodyFollow.yaw, (at.turn + sw.turnWithLean * at.lean) * sw.follow.yaw) + this.held.yaw * 0.2,
       pitch: 0,
@@ -308,7 +311,7 @@ export class Signals {
     };
     const wm = m.whole;
     // the whole avatar slides a little with the lean (the same way, with the body), not on its own
-    const whole = { x: (at.sway + sw.slideWithLean * bent) * wm.headWidth, y: at.bob * wm.headWidth, roll: bent * sw.leanTo.whole, pivot: wm.pivot };
+    const whole = { x: (at.sway + sw.slideWithLean * bent) * wm.headWidth, y: at.bob * wm.headWidth, roll: all * sw.leanTo.whole, pivot: wm.pivot };
     // arms and shoulders: their own drift, the swing with stronger words, the shoulders with each breath
     const armFade = Math.exp(-dtMs / Math.max(1, m.arms.decayMs));
     this.armBeat = { left: this.armBeat.left * armFade, right: this.armBeat.right * armFade, shoulders: this.armBeat.shoulders * armFade };

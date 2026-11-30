@@ -234,12 +234,12 @@ describe('the signals', () => {
     expect(same / still).toBeGreaterThan(0.95);
   });
 
-  it('the body follows the head turn a little, a moment later', () => {
+  it('the body twists with the head turn, a moment later', () => {
     const c = parseConfig({ engine: 'test', model: 'm', motion: { swing: { lean: { reach: 0, centre: 0 }, drift: { deg: 0, sec: 25 } } } });
     const ps = frames(new Signals(c, mulberry(16)), 30_000);
     const ratio = sd(ps.map((p) => p.body.yaw)) / sd(ps.map((p) => p.head.yaw));
-    expect(ratio).toBeGreaterThan(0.2); // 0.3 of it, a little less for the lag
-    expect(ratio).toBeLessThan(0.32);
+    expect(ratio).toBeGreaterThan(0.5); // 0.65 of it, a little less for the lag
+    expect(ratio).toBeLessThan(0.67);
   });
 
   it('a stressed word: now and then a small nod down with it; a big turn of the head: now and then a blink', () => {
@@ -300,7 +300,7 @@ describe('the signals', () => {
 
   it('the lean bends the body; the whole avatar moves up, down and across in head widths; breathing goes round', () => {
     const still = frames(new Signals(cfg, mulberry(5)), 5000);
-    expect(still.every((p) => p.whole.x === 0 && p.whole.y === 0 && p.whole.roll === 0 && p.whole.pivot === 1)).toBe(true); // no head width: it stays put
+    expect(still.every((p) => p.whole.x === 0 && p.whole.y === 0 && p.whole.pivot === 1)).toBe(true); // no head width: it does not move across or up and down (it still turns with the lean)
     expect(Math.max(...still.map((p) => Math.abs(p.body.roll)))).toBeGreaterThan(2); // the lean bends the body
     const c = parseConfig({ engine: 'test', model: 'm', motion: { whole: { pivot: 0.3, headWidth: 0.15 } } });
     const ys = sampled(new Signals(c, mulberry(6)), 600, true, (p) => p.whole.y / 0.15);
@@ -338,12 +338,25 @@ describe('the signals', () => {
     expect(corr).toBeGreaterThan(0.6); // the stream: 0.82
   });
 
-  it('the lean goes to the whole avatar and the upper body as leanTo says', () => {
-    const c = parseConfig({ engine: 'test', model: 'm', motion: { swing: { leanTo: { whole: 0.6, body: 1 } } } });
+  it('the lean goes to the whole avatar and the upper body as leanTo says: head, upper body, then all of her', () => {
+    const c = parseConfig({ engine: 'test', model: 'm', motion: { swing: { leanTo: { whole: 0.6, body: 1 }, follow: { wholeSec: 0 } } } });
     const ps = frames(new Signals(c, mulberry(10)), 5000);
     expect(Math.max(...ps.map((p) => Math.abs(p.body.roll)))).toBeGreaterThan(2);
-    for (const p of ps) expect(p.whole.roll).toBeCloseTo(p.body.roll * 0.6, 9);
-    expect(frames(new Signals(cfg, mulberry(10)), 2000).every((p) => p.whole.roll === 0)).toBe(true); // by default the whole avatar does not turn
+    for (const p of ps) expect(p.whole.roll).toBeCloseTo(p.body.roll * 0.6, 9); // no lag of its own: with the body
+    const none = parseConfig({ engine: 'test', model: 'm', motion: { swing: { leanTo: { whole: 0, body: 1 } } } });
+    expect(frames(new Signals(none, mulberry(10)), 2000).every((p) => p.whole.roll === 0)).toBe(true);
+    // by default: the whole of her a moment after the upper body, which is a moment after the head
+    const d = frames(new Signals(cfg, mulberry(10)), 60_000);
+    const lagOf = (a: number[], b: number[]) => {
+      const corr = (k: number) => {
+        const x = a.slice(0, a.length - k), y = b.slice(k);
+        return mean(x.map((v, i) => (v - mean(x)) * (y[i]! - mean(y)))) / (sd(x) * sd(y));
+      };
+      return [0, 3, 5, 8, 10, 15, 20].reduce((best, k) => (corr(k) > corr(best) ? k : best), 0) * 20;
+    };
+    const body = d.map((p) => p.body.roll);
+    expect(lagOf(body, d.map((p) => p.whole.roll))).toBeGreaterThanOrEqual(100);
+    expect(Math.max(...d.map((p) => Math.abs(p.whole.roll)))).toBeGreaterThan(1);
   });
 
   it('a feeling swings wider or smaller, quicker or slower', () => {
