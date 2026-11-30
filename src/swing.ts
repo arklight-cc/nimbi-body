@@ -41,6 +41,11 @@ export class Swing {
   /** The path, rounded at the turns (critically damped: never past it). */
   private x = 0;
   private v = 0;
+  /** Where the eased path is now (the next swing sets off from here). */
+  private at = 0;
+  /** A new swing began since this was last cleared, and how far it goes (for a blink with a big turn). */
+  began = false;
+  span = 0;
 
   constructor(private readonly rnd: () => number) {
     this.side = rnd() < 0.5 ? 1 : -1;
@@ -49,16 +54,22 @@ export class Swing {
   /**
    * Moves on by dtMs. size and slow scale the swings (how far, how long: quiet, asleep, a feeling);
    * cornerSec rounds the turns; ease (0 to 1) slows her into the end of a swing and out of its start, as a
-   * spring settles (0: an even speed; 1: eased all the way).
+   * spring settles (0: an even speed; 1: eased all the way); overshoot goes that much of the swing past its
+   * end and comes back over settleSec (people cannot stop at once: motion tips for 2D avatars), while she stays.
    */
-  step(dtMs: number, s: SwingSettings, size: number, slow: number, cornerSec: number, ease = 0): number {
+  step(dtMs: number, s: SwingSettings, size: number, slow: number, cornerSec: number, ease = 0, overshoot = 0, settleSec = 0.25): number {
     this.t += dtMs / 1000;
     if (this.t >= this.len + this.hold) this.next(s, size, slow);
     const u = Math.min(1, this.t / this.len);
     // eased in and out (minimum jerk), mixed with an even speed
     const k = Math.min(1, Math.max(0, ease));
-    const along = (1 - k) * u + k * u * u * u * (u * (u * 6 - 15) + 10);
+    const smooth = (x: number) => x * x * x * (x * (x * 6 - 15) + 10);
+    const o = Math.max(0, overshoot);
+    let along = (1 + o) * ((1 - k) * u + k * smooth(u));
+    // past the end a little, then back while she stays
+    if (o > 0 && this.t > this.len) along = 1 + o - o * smooth(Math.min(1, (this.t - this.len) / Math.max(0.01, settleSec * slow)));
     const target = this.from + (this.to - this.from) * along;
+    this.at = target;
     // a critically damped follow, in small steps so a long frame stays stable
     const w = 1 / Math.max(0.005, cornerSec);
     for (let left = dtMs / 1000; left > 0; left -= 1 / 240) {
@@ -69,9 +80,14 @@ export class Swing {
     return this.x;
   }
 
+  /** Ends the stay now (a stressed word sets her off): the next swing begins at the next step. */
+  goNow(): void {
+    if (this.t >= this.len) this.hold = Math.min(this.hold, this.t - this.len);
+  }
+
   /** The next swing: over the middle to the other side, its own size and length. */
   private next(s: SwingSettings, size: number, slow: number) {
-    this.from = this.to;
+    this.from = this.at;
     this.t = 0;
     const keep = Math.min(1, Math.max(0, s.centreKeep));
     this.centre = keep * this.centre + Math.sqrt(1 - keep * keep) * s.centre * size * normal(this.rnd);
@@ -84,5 +100,7 @@ export class Swing {
     // she stays a moment at the end, longer after a big swing than a small one
     const big = Math.min(2.5, Math.max(0.3, Math.abs(this.to - this.from) / Math.max(1e-9, 2 * s.reach * size)));
     this.hold = s.pause > 0 ? -Math.log(Math.max(1e-6, this.rnd())) * s.pause * slow * big : 0;
+    this.began = true;
+    this.span = Math.abs(this.to - this.from);
   }
 }

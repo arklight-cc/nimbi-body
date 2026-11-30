@@ -138,6 +138,16 @@ export class Signals {
   private readonly armSpring = { left: new Spring(), right: new Spring(), shoulders: new Spring() };
   private readonly gazeX: Wander;
   private readonly gazeY: Wander;
+  /** The body follows the head a moment later (its tilt and a little of its turn). */
+  private readonly bodyFollow = { roll: new Spring(), yaw: new Spring() };
+  /** The head's nodding, all of it together, smoothed a little (a nod on a word on top of a swing: no flicker). */
+  private readonly pitchSmooth = new Spring();
+  /** Her weight shifting slowly under the swings. */
+  private readonly drift: Noise;
+  /** A small nod with a stressed word: ms into it, or -1; and when the last came. */
+  private accentMs = -1;
+  private lastAccent = -1e9;
+  private lastBlink = -1e9;
 
   constructor(
     private readonly cfg: BodyConfig,
@@ -148,6 +158,7 @@ export class Signals {
     this.nextBlinkMs = this.blinkGap();
     this.swings = { lean: new Swing(rnd), neck: new Swing(rnd), turn: new Swing(rnd), nod: new Swing(rnd), bob: new Swing(rnd), sway: new Swing(rnd) };
     this.armDrift = { left: new Noise(rnd, 2), right: new Noise(rnd, 2) };
+    this.drift = new Noise(rnd, 3);
     // the eyes jump (a saccade takes tens of ms)
     this.gazeX = new Wander(rnd, 30);
     this.gazeY = new Wander(rnd, 30);
@@ -164,7 +175,10 @@ export class Signals {
         this.level = clamp(d.level);
         if (this.level > 0 && this.thinking) this.stopThinking();
         // a stronger word: her voice rises clearly; the arms may swing with it
-        if (this.level > 0.02 && this.level > was * 1.3 + 0.01) this.armBeatNow(this.level);
+        if (this.level > 0.02 && this.level > was * 1.3 + 0.01) {
+          this.armBeatNow(this.level);
+          this.accentNow();
+        }
         break;
       }
       case 'body.feeling': {
@@ -240,16 +254,31 @@ export class Signals {
     const mode = asleep ? sw.asleep : this.level > 0 ? { size: 1, slow: 1 } : sw.quiet;
     this.size = ease(this.size, mode.size * (fm.sway ?? 1), dtMs, 600);
     this.slow = ease(this.slow, mode.slow / (fm.tempo ?? 1), dtMs, 600);
-    const at = Object.fromEntries(AXES.map((k) => [k, this.swings[k].step(dtMs, sw[k], this.size, this.slow, sw.cornerSec, sw.ease)])) as Record<(typeof AXES)[number], number>;
+    const at = Object.fromEntries(AXES.map((k) => [k, this.swings[k].step(dtMs, sw[k], this.size, this.slow, sw.cornerSec, sw.ease, sw.overshoot, sw.settleSec)])) as Record<(typeof AXES)[number], number>;
+    // her weight shifts slowly under the swings (irregular, over tens of seconds)
+    at.lean += sw.drift.deg * this.size * this.drift.step(dtMs, sw.drift.sec);
+    // a big turn of the head: she may blink with it
+    const tw = this.swings.turn;
+    if (tw.began) {
+      tw.began = false;
+      if (tw.span >= m.blink.turnDeg && this.rnd() < m.blink.withTurn) this.blinkNow();
+    }
     // listening: nods now and then
     if (this.listening && this.now >= this.nextListenNod) {
       if (this.rnd() < m.listening.nodChance) this.nod();
       this.nextListenNod = this.now + this.gap(m.listening.nodEverySec);
     }
     let nod = 0;
+    // a small nod down with a stressed word
+    if (this.accentMs >= 0) {
+      this.accentMs += dtMs;
+      const ac = m.accent;
+      nod += this.accentMs < ac.ms ? ac.nodDeg * Math.sin((Math.PI * this.accentMs) / ac.ms) ** 2 : 0;
+      if (this.accentMs >= ac.ms) this.accentMs = -1;
+    }
     if (this.nodMs >= 0) {
       this.nodMs += dtMs;
-      nod = this.nodMs < m.nod.ms ? m.nod.deg * Math.sin((Math.PI * this.nodMs) / m.nod.ms) : 0;
+      nod += this.nodMs < m.nod.ms ? m.nod.deg * Math.sin((Math.PI * this.nodMs) / m.nod.ms) : 0;
       if (this.nodMs >= m.nod.ms) this.nodMs = -1;
     }
     // what comes and goes with a reason, eased in and out: the listening tilt, the feeling's head, sleepiness
@@ -258,15 +287,22 @@ export class Signals {
     this.held = { yaw: ease(this.held.yaw, fm.turn ?? 0, dtMs, 400), pitch: ease(this.held.pitch, down, dtMs, 400), roll: ease(this.held.roll, tilt, dtMs, 400) };
     const head: Turn = {
       yaw: at.turn + sw.turnWithLean * at.lean + this.held.yaw,
-      pitch: at.nod + this.held.pitch + nod,
+      pitch: this.pitchSmooth.step(at.nod + this.held.pitch + nod, dtMs, 1 / (2 * Math.PI * 0.08), 1),
       // the neck bends with the body (the head tilts with the lean), and a little on its own
       roll: sw.tiltWithLean * at.lean + at.neck + this.held.roll,
     };
-    // the upper body: bent with the lean (as much as leanTo.body says), turned a little away with a feeling
-    const body: Turn = { yaw: this.held.yaw * 0.2, pitch: 0, roll: at.lean * sw.leanTo.body };
+    // the upper body: bent with the lean (as much as leanTo.body says) and turned a little with the head, a
+    // moment after the head (head and body at once looks robotic: motion tips for 2D avatars); away a little with a feeling
+    const follow = (sp: Spring, v: number) => (sw.follow.sec > 0.02 ? sp.step(v, dtMs, 1 / (2 * Math.PI * sw.follow.sec), 1) : v);
+    const bent = follow(this.bodyFollow.roll, at.lean);
+    const body: Turn = {
+      yaw: follow(this.bodyFollow.yaw, (at.turn + sw.turnWithLean * at.lean) * sw.follow.yaw) + this.held.yaw * 0.2,
+      pitch: 0,
+      roll: bent * sw.leanTo.body,
+    };
     const wm = m.whole;
-    // the whole avatar slides a little with the lean (the same way), not on its own
-    const whole = { x: (at.sway + sw.slideWithLean * at.lean) * wm.headWidth, y: at.bob * wm.headWidth, roll: at.lean * sw.leanTo.whole, pivot: wm.pivot };
+    // the whole avatar slides a little with the lean (the same way, with the body), not on its own
+    const whole = { x: (at.sway + sw.slideWithLean * bent) * wm.headWidth, y: at.bob * wm.headWidth, roll: bent * sw.leanTo.whole, pivot: wm.pivot };
     // arms and shoulders: their own drift, the swing with stronger words, the shoulders with each breath
     const armFade = Math.exp(-dtMs / Math.max(1, m.arms.decayMs));
     this.armBeat = { left: this.armBeat.left * armFade, right: this.armBeat.right * armFade, shoulders: this.armBeat.shoulders * armFade };
@@ -320,6 +356,21 @@ export class Signals {
     };
   }
 
+  /** A stressed word: with a chance, a small nod down, and if she was staying at the end of a lean she sets off. */
+  private accentNow() {
+    const ac = this.cfg.motion.accent;
+    if (this.state !== 'awake' || this.now - this.lastAccent < ac.minGapMs || this.rnd() >= ac.chance) return;
+    this.lastAccent = this.now;
+    this.accentMs = 0;
+    this.swings.lean.goNow();
+  }
+
+  /** A blink now (not twice within a second). */
+  private blinkNow() {
+    if (this.state === 'asleep' || this.blinkMs >= 0 || this.now - this.lastBlink < 1000) return;
+    this.nextBlinkMs = 0;
+  }
+
   private nod() {
     if (this.state === 'awake' || this.state === 'drowsy') this.nodMs = 0;
   }
@@ -330,6 +381,7 @@ export class Signals {
     const g = this.cfg.motion.gaze;
     this.lookingAway = this.rnd() < g.lookAwayThinking;
     if (!this.lookingAway) return;
+    if (this.rnd() < this.cfg.motion.blink.withTurn) this.blinkNow();
     // up and to a side, held while she thinks
     const side = this.rnd() < 0.5 ? -1 : 1;
     this.gazeX.set(side * g.away, 4000);
@@ -340,6 +392,7 @@ export class Signals {
     this.thinking = false;
     if (!this.lookingAway) return;
     this.lookingAway = false;
+    if (this.rnd() < this.cfg.motion.blink.withTurn) this.blinkNow();
     // back to them
     this.gazeX.set(0, 800);
     this.gazeY.set(0, 800);
@@ -367,6 +420,7 @@ export class Signals {
       this.nextBlinkMs -= dtMs;
       if (this.nextBlinkMs > 0) return rest;
       this.blinkMs = 0;
+      this.lastBlink = this.now;
     } else this.blinkMs += dtMs;
     const t = this.blinkMs;
     let shut: number;

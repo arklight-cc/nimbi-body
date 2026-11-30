@@ -30,7 +30,8 @@ export interface Motion {
   /** speech.level x gain, opened quickly (attackMs) and closed more slowly (releaseMs). */
   mouth: { gain: number; attackMs: number; releaseMs: number };
   /** A blink every [min, max] seconds at random; how long it closes, stays shut and opens (ms). */
-  blink: { everySec: [number, number]; closeMs: number; holdMs: number; openMs: number };
+  /** `withTurn`: the chance she blinks as her head turns at least `turnDeg` or her eyes go away and back (people blink as they look elsewhere). */
+  blink: { everySec: [number, number]; closeMs: number; holdMs: number; openMs: number; withTurn: number; turnDeg: number };
   /** Breaths a minute (slower asleep). */
   breath: { perMinute: number; asleepPerMinute: number };
   /** How closed the lids rest when drowsy (0 to 1). */
@@ -59,6 +60,16 @@ export interface Motion {
     sway: SwingSettings;
     cornerSec: number;
     ease: number;
+    /** Past the end of a swing by this much of it, and back over settleSec (0: none). */
+    overshoot: number;
+    settleSec: number;
+    /**
+     * The body follows the head a moment later (motion tips for 2D avatars: head and body at once looks robotic):
+     * `sec` the lag (0.02 or less: none), `yaw` how much of the head's turn the body turns too.
+     */
+    follow: { sec: number; yaw: number };
+    /** Her weight shifts slowly as well: the lean's middle drifts by `deg` over about `sec` (irregular, not a rhythm). */
+    drift: { deg: number; sec: number };
     turnWithLean: number;
     tiltWithLean: number;
     /** The whole avatar slides a little with the lean, the same way: head widths per degree (the stream's chest: 0.003). */
@@ -73,6 +84,11 @@ export interface Motion {
    */
   arms: { drift: number; everySec: number; beat: number; decayMs: number; chance: number; minGapMs: number; spring: { hz: number; damping: number } };
   shoulders: { breath: number; beat: number };
+  /**
+   * Her head moves with her voice (heads go with stressed words: Munhall et al. 2004): on a stressed word, with
+   * `chance`, a small nod down of `nodDeg` over `ms`, and the lean sets off if she was staying; `minGapMs` apart.
+   */
+  accent: { chance: number; nodDeg: number; ms: number; minGapMs: number };
   /**
    * The whole avatar in its frame: it turns (with `swing.leanTo.whole`) about `pivot` of the way down the
    * frame's middle (0: top, 1: bottom), and `headWidth` is her head's width as a share of the
@@ -124,7 +140,7 @@ export const defaultMotion: Motion = {
   feelingFadeMs: 300,
   mouth: { gain: 4, attackMs: 40, releaseMs: 120 },
   // people blink about every 2 to 6 seconds; a blink lasts about 0.2 s
-  blink: { everySec: [2, 6], closeMs: 60, holdMs: 40, openMs: 100 },
+  blink: { everySec: [2, 6], closeMs: 60, holdMs: 40, openMs: 100, withTurn: 0.5, turnDeg: 5 },
   breath: { perMinute: 15, asleepPerMinute: 10 },
   drowsyLids: 0.5,
   // measured on the reference stream (see swing above); the generator's settings that give back its numbers
@@ -143,6 +159,11 @@ export const defaultMotion: Motion = {
     cornerSec: 0.15,
     // slowing into the end of a swing, staying, then out the other way, as a spring settles (2026-11-30, the owner)
     ease: 0.8,
+    // a little past the end and back (2026-11-30, the owner asked to try what the motion tips for 2D avatars say)
+    overshoot: 0.08,
+    settleSec: 0.3,
+    follow: { sec: 0.15, yaw: 0.3 },
+    drift: { deg: 1.5, sec: 25 },
     turnWithLean: -0.5,
     tiltWithLean: 1,
     slideWithLean: 0.003,
@@ -157,6 +178,7 @@ export const defaultMotion: Motion = {
   asleepHeadDown: 15,
   arms: { drift: 0.1, everySec: 6, beat: 0.3, decayMs: 600, chance: 0.4, minGapMs: 700, spring: { hz: 1.2, damping: 0.8 } },
   shoulders: { breath: 0.2, beat: 0.3 },
+  accent: { chance: 0.5, nodDeg: 2.5, ms: 350, minGapMs: 600 },
   whole: { pivot: 1, headWidth: 0 },
   byFeeling: {},
 };
