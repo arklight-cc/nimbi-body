@@ -49,7 +49,7 @@ export interface Motion {
    * (measured against it). `cornerSec` rounds the turns; `ease` (0 to 1) slows her into the end of a swing and out of its start. `leanTo`: where the lean goes: `body` x it bends the
    * upper body (the model's own body tilt, from the hips), `whole` x it turns the whole avatar about
    * `whole.pivot` (0 by default: turning her whole looked too much and not natural).
-   * Quiet she swings nearly as much as talking (`quiet`: size and slowness), asleep much less.
+   * Not speaking she swings less (`quiet`: size and slowness), asleep much less.
    */
   swing: {
     lean: SwingSettings;
@@ -112,6 +112,12 @@ export interface Motion {
   /** The head lowered when drowsy and asleep (degrees). */
   drowsyHeadDown: number;
   asleepHeadDown: number;
+  /**
+   * Not speaking (listening, thinking, quiet), the head a little lower (degrees); she counts as speaking until
+   * `quietAfterMs` after her voice stops, so it does not bob between words.
+   */
+  quietHeadDown: number;
+  quietAfterMs: number;
   /** By the character's feeling words. */
   byFeeling: Record<string, FeelingMotion>;
 }
@@ -168,7 +174,9 @@ export const defaultMotion: Motion = {
     tiltWithLean: 1,
     slideWithLean: 0.003,
     leanTo: { whole: 0, body: 1 },
-    quiet: { size: 0.93, slow: 1.15 },
+    // not speaking, she moves less (2026-11-30, the owner: like the second character of the game stream, who
+    // moved 1.2 to 1.45 times as much while speaking)
+    quiet: { size: 0.78, slow: 1.15 },
     asleep: { size: 0.3, slow: 1.5 },
   },
   gaze: { saccadeEverySec: [0.5, 2.5], saccade: 0.08, lookAwayThinking: 0.6, away: 0.5, contact: 0, contactDeg: 30 },
@@ -176,6 +184,9 @@ export const defaultMotion: Motion = {
   nod: { deg: 8, ms: 450 },
   drowsyHeadDown: 6,
   asleepHeadDown: 15,
+  // that character also held her head a little lower while she listened or nobody spoke
+  quietHeadDown: 5,
+  quietAfterMs: 800,
   arms: { drift: 0.1, everySec: 6, beat: 0.3, decayMs: 600, chance: 0.4, minGapMs: 700, spring: { hz: 1.2, damping: 0.8 } },
   shoulders: { breath: 0.2, beat: 0.3 },
   accent: { chance: 0.5, nodDeg: 2.5, ms: 350, minGapMs: 600 },

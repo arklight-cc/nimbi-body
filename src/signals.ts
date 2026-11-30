@@ -148,6 +148,8 @@ export class Signals {
   private accentMs = -1;
   private lastAccent = -1e9;
   private lastBlink = -1e9;
+  /** When her voice was last on (ms of her clock). */
+  private lastVoice = -1e9;
 
   constructor(
     private readonly cfg: BodyConfig,
@@ -173,6 +175,7 @@ export class Signals {
         if (typeof d.level !== 'number') break;
         const was = this.level;
         this.level = clamp(d.level);
+        if (this.level > 0) this.lastVoice = this.now;
         if (this.level > 0 && this.thinking) this.stopThinking();
         // a stronger word: her voice rises clearly; the arms may swing with it
         if (this.level > 0.02 && this.level > was * 1.3 + 0.01) {
@@ -250,8 +253,10 @@ export class Signals {
     const perMin = asleep ? m.breath.asleepPerMinute : m.breath.perMinute;
     this.breathT = (this.breathT + (dtMs / 60_000) * perMin) % 1;
     const breath = (1 - Math.cos(this.breathT * 2 * Math.PI)) / 2;
-    // the swings: nearly as large quiet as talking, small and slow asleep, a feeling's manner on top
-    const mode = asleep ? sw.asleep : this.level > 0 ? { size: 1, slow: 1 } : sw.quiet;
+    // the swings: smaller when she is not speaking, small and slow asleep, a feeling's manner on top
+    // speaking until a moment after her voice stops (not between words)
+    const speaking = this.level > 0 || this.now - this.lastVoice < m.quietAfterMs;
+    const mode = asleep ? sw.asleep : speaking ? { size: 1, slow: 1 } : sw.quiet;
     this.size = ease(this.size, mode.size * (fm.sway ?? 1), dtMs, 600);
     this.slow = ease(this.slow, mode.slow / (fm.tempo ?? 1), dtMs, 600);
     const at = Object.fromEntries(AXES.map((k) => [k, this.swings[k].step(dtMs, sw[k], this.size, this.slow, sw.cornerSec, sw.ease, sw.overshoot, sw.settleSec)])) as Record<(typeof AXES)[number], number>;
@@ -282,7 +287,8 @@ export class Signals {
       if (this.nodMs >= m.nod.ms) this.nodMs = -1;
     }
     // what comes and goes with a reason, eased in and out: the listening tilt, the feeling's head, sleepiness
-    const down = (asleep ? m.asleepHeadDown : this.state === 'drowsy' ? m.drowsyHeadDown : 0) + (fm.headDown ?? 0);
+    // the head lower asleep, drowsy, with some feelings, and a little whenever she is not speaking
+    const down = (asleep ? m.asleepHeadDown : this.state === 'drowsy' ? m.drowsyHeadDown : 0) + (awake && !speaking ? m.quietHeadDown : 0) + (fm.headDown ?? 0);
     const tilt = (this.listening ? m.listening.tilt : 0) + (fm.tilt ?? 0);
     this.held = { yaw: ease(this.held.yaw, fm.turn ?? 0, dtMs, 400), pitch: ease(this.held.pitch, down, dtMs, 400), roll: ease(this.held.roll, tilt, dtMs, 400) };
     const head: Turn = {

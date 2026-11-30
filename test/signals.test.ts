@@ -11,7 +11,7 @@ const cfg = parseConfig({
 
 /** No swings: to see one movement alone. */
 const noSwing = Object.fromEntries(['lean', 'neck', 'turn', 'nod', 'bob', 'sway'].map((k) => [k, { reach: 0, centre: 0 }]));
-const stillCfg = parseConfig({ engine: 'test', model: 'm', motion: { swing: { ...noSwing, drift: { deg: 0, sec: 25 } }, byFeeling: { deflated: { headDown: 10 } } } });
+const stillCfg = parseConfig({ engine: 'test', model: 'm', motion: { quietHeadDown: 0, swing: { ...noSwing, drift: { deg: 0, sec: 25 } }, byFeeling: { deflated: { headDown: 10 } } } });
 
 /** Every 0.1 s of a long run, as the stream was measured; talking (her voice on) or quiet. */
 const sampled = (s: Signals, sec: number, talking: boolean, pick: (p: Pose) => number) => {
@@ -177,11 +177,12 @@ describe('the signals', () => {
     expect(sd(neck)).toBeLessThan(9);
   });
 
-  it('quiet nearly as much as talking; asleep, small and slow; smooth all the while, never jumping', () => {
+  it('quiet, less than talking; asleep, small and slow; smooth all the while, never jumping', () => {
     const talk = sampled(new Signals(cfg, mulberry(3)), 600, true, (p) => p.body.roll);
     const quiet = sampled(new Signals(cfg, mulberry(3)), 600, false, (p) => p.body.roll);
-    expect(sd(quiet) / sd(talk)).toBeGreaterThan(0.8);
-    expect(sd(quiet) / sd(talk)).toBeLessThan(1.05);
+    // the game stream's second character: 1.2 to 1.45 times as much while speaking
+    expect(sd(quiet) / sd(talk)).toBeGreaterThan(0.65);
+    expect(sd(quiet) / sd(talk)).toBeLessThan(0.9);
     const sleeper = new Signals(cfg, mulberry(3));
     sleeper.apply({ name: 'body.state', data: { state: 'asleep' } });
     expect(sd(sampled(sleeper, 600, false, (p) => p.body.roll)) / sd(quiet)).toBeLessThan(0.45);
@@ -375,6 +376,23 @@ describe('the signals', () => {
     const speaking = run(s, 300);
     expect(speaking.thinking).toBe(false);
     expect(Math.abs(speaking.gaze.x)).toBeLessThan(0.1); // back to them
+  });
+
+  it('not speaking, the head a little lower; between words it stays up', () => {
+    const c = parseConfig({ engine: 'test', model: 'm', motion: { swing: { ...noSwing, drift: { deg: 0, sec: 25 } }, accent: { chance: 0 } } });
+    const s = new Signals(c, () => 0.99);
+    expect(run(s, 2000).head.pitch).toBeGreaterThan(4); // quiet: 5 degrees down
+    // speaking, with gaps between words shorter than quietAfterMs
+    let low = 0;
+    for (let i = 0; i < 40; i++) {
+      s.apply({ name: 'speech.level', data: { level: 0.2 } });
+      const a = frames(s, 300);
+      s.apply({ name: 'speech.level', data: { level: 0 } });
+      const b = frames(s, 400);
+      if (i > 5) low = Math.max(low, ...a.concat(b).map((p) => p.head.pitch));
+    }
+    expect(low).toBeLessThan(0.5); // up while she speaks, not bobbing between words
+    expect(run(s, 2500).head.pitch).toBeGreaterThan(4); // down again once she has stopped
   });
 
   it('no nod and no looking away when the dice say no; a feeling lowers the head', () => {
