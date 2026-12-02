@@ -470,4 +470,17 @@ describe('the signals', () => {
     expect(run(s, 100).thinking).toBe(true);
     expect(run(s, 4500).thinking).toBe(false);
   });
+
+  it('the formulas are named in the settings: each name its own movement, a wrong name refused', () => {
+    const with_ = (curves: Record<string, string>) => parseConfig({ engine: 'test', model: 'm', motion: { swing: { curves } } });
+    expect(cfg.motion.swing.curves).toEqual({ path: 'minjerk', settle: 'minjerk', corner: 'spring', reach: 'lognormal', length: 'lognormal', hold: 'exponential', follow: 'spring', accent: 'sin2', drift: 'noise' });
+    const base = JSON.stringify(frames(new Signals(with_({}), mulberry(4)), 4000));
+    for (const [k, v] of [['path', 'sine'], ['path', 'linear'], ['corner', 'none'], ['reach', 'fixed'], ['length', 'fixed'], ['hold', 'fixed'], ['follow', 'exp'], ['drift', 'none']] as const) {
+      expect(JSON.stringify(frames(new Signals(with_({ [k]: v }), mulberry(4)), 4000)), `${k}: ${v}`).not.toBe(base);
+    }
+    // naming the formulas as they are moves her the same
+    expect(JSON.stringify(frames(new Signals(with_({ path: 'minjerk', follow: 'spring' }), mulberry(4)), 4000))).toBe(base);
+    expect(() => with_({ path: 'bouncy' })).toThrow(/curves.path/);
+    expect(() => with_({ wobble: 'sin' })).toThrow(/curves.wobble/);
+  });
 });

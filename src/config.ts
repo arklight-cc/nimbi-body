@@ -4,7 +4,7 @@
  * the same manner, copy `motion`. The token is never in it (the file may be passed on): it is given at start.
  */
 
-import type { SwingSettings } from './swing.ts';
+import { CURVE_NAMES, defaultCurves, type SwingCurves, type SwingSettings } from './swing.ts';
 
 export type FeelingLook = { expression: string; weight?: number };
 
@@ -76,6 +76,13 @@ export interface Motion {
     /** The whole avatar slides a little with the lean, the same way: head widths per degree (the stream's chest: 0.003). */
     slideWithLean: number;
     leanTo: { whole: number; body: number };
+    /** The nod smoothed over this (seconds; 0.02 or less: not smoothed), the way `curves.follow` says. */
+    pitchSmoothSec: number;
+    /**
+     * Which formula each part uses, by name (swing.ts SHAPES and SwingCurves): written in the settings so a
+     * saved one keeps its formulas as new ones are added. Left out: the ones of 2026-12-02 (`defaultCurves`).
+     */
+    curves: SwingCurves;
     quiet: { size: number; slow: number };
     asleep: { size: number; slow: number };
   };
@@ -184,6 +191,8 @@ export const defaultMotion: Motion = {
     tiltWithLean: 1,
     slideWithLean: 0.003,
     leanTo: { whole: 0.4, body: 1 },
+    pitchSmoothSec: 0.08,
+    curves: defaultCurves,
     // not speaking, she moves less (2026-11-30, the owner: like the second character of the game stream, who
     // moved 1.2 to 1.45 times as much while speaking)
     quiet: { size: 0.78, slow: 1.15 },
@@ -250,5 +259,10 @@ export function parseConfig(raw: unknown): BodyConfig {
     if (!(w.sec > 0)) throw new Error(`motion.swing.${k}.sec wants seconds above 0`);
   }
   if (!(m.swing.cornerSec > 0)) throw new Error('motion.swing.cornerSec wants seconds above 0');
+  for (const [k, names] of Object.entries(CURVE_NAMES)) {
+    const v = (m.swing.curves as Record<string, unknown>)[k];
+    if (!names.includes(v as string)) throw new Error(`motion.swing.curves.${k} wants one of: ${names.join(', ')}`);
+  }
+  for (const k of Object.keys(m.swing.curves)) if (!(k in CURVE_NAMES)) throw new Error(`motion.swing.curves.${k}: no such part (${Object.keys(CURVE_NAMES).join(', ')})`);
   return cfg;
 }

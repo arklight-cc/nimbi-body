@@ -23,6 +23,56 @@ export type SwingSettings = {
   pause: number;
 };
 
+/**
+ * The formulas, by name: the body settings name which one each part uses (`motion.swing.curves`), so a saved
+ * setting keeps moving the same way when new ones are added. A name, once given, never changes its formula.
+ */
+export const SHAPES = {
+  /** eased in and out with no jolt at either end (minimum jerk, x^3 (6x^2 - 15x + 10)) */
+  minjerk: (x: number) => x * x * x * (x * (x * 6 - 15) + 10),
+  /** eased in and out along half a cosine */
+  sine: (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * x),
+  /** an even speed */
+  linear: (x: number) => x,
+} as const;
+export type Shape = keyof typeof SHAPES;
+
+export type SwingCurves = {
+  /** The way along a swing (mixed with an even speed by `ease`). */
+  path: Shape;
+  /** Back from past the end (overshoot). */
+  settle: Shape;
+  /** The turns rounded over cornerSec: "spring" (critically damped, never past it) or "none". */
+  corner: 'spring' | 'none';
+  /** How far each swing goes: "lognormal" (reach x e^(reachSpread x a normal draw)) or "fixed" (reach). */
+  reach: 'lognormal' | 'fixed';
+  /** How long each swing takes: "lognormal" (as for reach, linked to it) or "fixed" (sec). */
+  length: 'lognormal' | 'fixed';
+  /** The stay at the end: "exponential" (pause on average, longer after a big swing) or "fixed" (pause, the same). */
+  hold: 'exponential' | 'fixed';
+  /** The body and the whole of her after the head, and the smoothed nod: "spring" (critically damped) or "exp" (first-order). */
+  follow: 'spring' | 'exp';
+  /** The nod with a stressed word: "sin2" (sin squared: soft at both ends) or "sin" (half a sine). */
+  accent: 'sin2' | 'sin';
+  /** The slow shift of her weight: "noise" (fractal value noise, smootherstep) or "none". */
+  drift: 'noise' | 'none';
+};
+
+export const defaultCurves: SwingCurves = { path: 'minjerk', settle: 'minjerk', corner: 'spring', reach: 'lognormal', length: 'lognormal', hold: 'exponential', follow: 'spring', accent: 'sin2', drift: 'noise' };
+
+/** Each curve's names (for checking the settings). */
+export const CURVE_NAMES: Record<keyof SwingCurves, readonly string[]> = {
+  path: Object.keys(SHAPES),
+  settle: Object.keys(SHAPES),
+  corner: ['spring', 'none'],
+  reach: ['lognormal', 'fixed'],
+  length: ['lognormal', 'fixed'],
+  hold: ['exponential', 'fixed'],
+  follow: ['spring', 'exp'],
+  accent: ['sin2', 'sin'],
+  drift: ['noise', 'none'],
+};
+
 /** A normal draw (Box-Muller). */
 export const normal = (rnd: () => number): number => {
   const u = Math.max(1e-12, rnd());
@@ -43,6 +93,7 @@ export class Swing {
   private v = 0;
   /** Where the eased path is now (the next swing sets off from here). */
   private at = 0;
+  private curves: SwingCurves = defaultCurves;
   /** A new swing began since this was last cleared, and how far it goes (for a blink with a big turn). */
   began = false;
   span = 0;
@@ -57,19 +108,25 @@ export class Swing {
    * spring settles (0: an even speed; 1: eased all the way); overshoot goes that much of the swing past its
    * end and comes back over settleSec (people cannot stop at once: motion tips for 2D avatars), while she stays.
    */
-  step(dtMs: number, s: SwingSettings, size: number, slow: number, cornerSec: number, ease = 0, overshoot = 0, settleSec = 0.25): number {
+  step(dtMs: number, s: SwingSettings, size: number, slow: number, cornerSec: number, ease = 0, overshoot = 0, settleSec = 0.25, curves: SwingCurves = defaultCurves): number {
+    this.curves = curves;
     this.t += dtMs / 1000;
     if (this.t >= this.len + this.hold) this.next(s, size, slow);
     const u = Math.min(1, this.t / this.len);
-    // eased in and out (minimum jerk), mixed with an even speed
+    // eased in and out (curves.path), mixed with an even speed
     const k = Math.min(1, Math.max(0, ease));
-    const smooth = (x: number) => x * x * x * (x * (x * 6 - 15) + 10);
+    const smooth = SHAPES[curves.path];
     const o = Math.max(0, overshoot);
     let along = (1 + o) * ((1 - k) * u + k * smooth(u));
-    // past the end a little, then back while she stays
-    if (o > 0 && this.t > this.len) along = 1 + o - o * smooth(Math.min(1, (this.t - this.len) / Math.max(0.01, settleSec * slow)));
+    // past the end a little, then back while she stays (curves.settle)
+    if (o > 0 && this.t > this.len) along = 1 + o - o * SHAPES[curves.settle](Math.min(1, (this.t - this.len) / Math.max(0.01, settleSec * slow)));
     const target = this.from + (this.to - this.from) * along;
     this.at = target;
+    if (curves.corner === 'none') {
+      this.x = target;
+      this.v = 0;
+      return this.x;
+    }
     // a critically damped follow, in small steps so a long frame stays stable
     const w = 1 / Math.max(0.005, cornerSec);
     for (let left = dtMs / 1000; left > 0; left -= 1 / 240) {
@@ -93,13 +150,14 @@ export class Swing {
     this.centre = keep * this.centre + Math.sqrt(1 - keep * keep) * s.centre * size * normal(this.rnd);
     this.side = this.side === 1 ? -1 : 1;
     const zr = normal(this.rnd);
-    this.to = this.centre + this.side * s.reach * size * Math.exp(s.reachSpread * zr);
+    const c = this.curves;
+    this.to = this.centre + this.side * s.reach * size * (c.reach === 'fixed' ? 1 : Math.exp(s.reachSpread * zr));
     const link = Math.min(1, Math.max(0, s.link));
     const zt = link * zr + Math.sqrt(1 - link * link) * normal(this.rnd);
-    this.len = Math.min(6, Math.max(0.15, s.sec * slow * Math.exp(s.secSpread * zt)));
+    this.len = Math.min(6, Math.max(0.15, s.sec * slow * (c.length === 'fixed' ? 1 : Math.exp(s.secSpread * zt))));
     // she stays a moment at the end, longer after a big swing than a small one
     const big = Math.min(2.5, Math.max(0.3, Math.abs(this.to - this.from) / Math.max(1e-9, 2 * s.reach * size)));
-    this.hold = s.pause > 0 ? -Math.log(Math.max(1e-6, this.rnd())) * s.pause * slow * big : 0;
+    this.hold = s.pause <= 0 ? 0 : c.hold === 'fixed' ? s.pause * slow : -Math.log(Math.max(1e-6, this.rnd())) * s.pause * slow * big;
     this.began = true;
     this.span = Math.abs(this.to - this.from);
   }

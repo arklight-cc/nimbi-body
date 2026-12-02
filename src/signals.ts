@@ -151,6 +151,16 @@ export class Signals {
   /** When her voice was last on (ms of her clock). */
   private lastVoice = -1e9;
 
+  /** v a moment later (sec; 0.02 or less: at once), the way motion.swing.curves.follow says. */
+  private lagged(sp: Spring, v: number, dtMs: number, sec: number): number {
+    if (sec <= 0.02) return v;
+    if (this.cfg.motion.swing.curves.follow === 'exp') {
+      sp.x += (v - sp.x) * (1 - Math.exp(-dtMs / 1000 / sec));
+      return sp.x;
+    }
+    return sp.step(v, dtMs, 1 / (2 * Math.PI * sec), 1);
+  }
+
   constructor(
     private readonly cfg: BodyConfig,
     private readonly rnd: () => number = Math.random,
@@ -259,9 +269,9 @@ export class Signals {
     const mode = asleep ? sw.asleep : speaking ? { size: 1, slow: 1 } : sw.quiet;
     this.size = ease(this.size, mode.size * (fm.sway ?? 1), dtMs, 600);
     this.slow = ease(this.slow, mode.slow / (fm.tempo ?? 1), dtMs, 600);
-    const at = Object.fromEntries(AXES.map((k) => [k, this.swings[k].step(dtMs, sw[k], this.size, this.slow, sw.cornerSec, sw.ease, sw.overshoot, sw.settleSec)])) as Record<(typeof AXES)[number], number>;
+    const at = Object.fromEntries(AXES.map((k) => [k, this.swings[k].step(dtMs, sw[k], this.size, this.slow, sw.cornerSec, sw.ease, sw.overshoot, sw.settleSec, sw.curves)])) as Record<(typeof AXES)[number], number>;
     // her weight shifts slowly under the swings (irregular, over tens of seconds)
-    at.lean += sw.drift.deg * this.size * this.drift.step(dtMs, sw.drift.sec);
+    if (sw.curves.drift === 'noise') at.lean += sw.drift.deg * this.size * this.drift.step(dtMs, sw.drift.sec);
     // a big turn of the head: she may blink with it
     const tw = this.swings.turn;
     if (tw.began) {
@@ -278,7 +288,8 @@ export class Signals {
     if (this.accentMs >= 0) {
       this.accentMs += dtMs;
       const ac = m.accent;
-      nod += this.accentMs < ac.ms ? ac.nodDeg * Math.sin((Math.PI * this.accentMs) / ac.ms) ** 2 : 0;
+      const ph = Math.sin((Math.PI * this.accentMs) / ac.ms);
+      nod += this.accentMs < ac.ms ? ac.nodDeg * (sw.curves.accent === 'sin' ? ph : ph * ph) : 0;
       if (this.accentMs >= ac.ms) this.accentMs = -1;
     }
     if (this.nodMs >= 0) {
@@ -293,13 +304,13 @@ export class Signals {
     this.held = { yaw: ease(this.held.yaw, fm.turn ?? 0, dtMs, 400), pitch: ease(this.held.pitch, down, dtMs, 400), roll: ease(this.held.roll, tilt, dtMs, 400) };
     const head: Turn = {
       yaw: at.turn + sw.turnWithLean * at.lean + this.held.yaw,
-      pitch: this.pitchSmooth.step(at.nod + this.held.pitch + nod, dtMs, 1 / (2 * Math.PI * 0.08), 1),
+      pitch: this.lagged(this.pitchSmooth, at.nod + this.held.pitch + nod, dtMs, sw.pitchSmoothSec),
       // the neck bends with the body (the head tilts with the lean), and a little on its own
       roll: sw.tiltWithLean * at.lean + at.neck + this.held.roll,
     };
     // the upper body: bent with the lean (as much as leanTo.body says) and turned a little with the head, a
     // moment after the head (head and body at once looks robotic: motion tips for 2D avatars); away a little with a feeling
-    const lagged = (sp: Spring, v: number, sec: number) => (sec > 0.02 ? sp.step(v, dtMs, 1 / (2 * Math.PI * sec), 1) : v);
+    const lagged = (sp: Spring, v: number, sec: number) => this.lagged(sp, v, dtMs, sec);
     const follow = (sp: Spring, v: number) => lagged(sp, v, sw.follow.sec);
     const bent = follow(this.bodyFollow.roll, at.lean);
     // the whole of her follows the upper body a moment later again
