@@ -486,4 +486,12 @@ describe('the signals', () => {
     expect(() => with_({ path: 'bouncy' })).toThrow(/curves.path/);
     expect(() => with_({ wobble: 'sin' })).toThrow(/curves.wobble/);
   });
+  it('the upper body bends forward and back with the head's nods when follow.pitch says, a moment after it; not by default', () => {
+    const c = parseConfig({ engine: 'test', model: 'm', motion: { swing: { follow: { pitch: 0.5 } } } });
+    const ps = frames(new Signals(c, mulberry(3)), 30_000);
+    const head = ps.map((p) => p.head.pitch), body = ps.map((p) => p.body.pitch);
+    expect(sd(body)).toBeGreaterThan(0.3 * sd(head));
+    expect(sd(body)).toBeLessThan(0.6 * sd(head));
+    expect(frames(new Signals(cfg, mulberry(3)), 3000).every((p) => p.body.pitch === 0)).toBe(true);
+  });
 });

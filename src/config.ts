@@ -70,7 +70,8 @@ export interface Motion {
      * `sec` the lag (0.02 or less: none), `yaw` how much of the head's turn the body turns too; the whole avatar
      * (`leanTo.whole`) follows the body `wholeSec` later still: head, upper body, all of her, in that order.
      */
-    follow: { sec: number; yaw: number; wholeSec: number };
+    /** `pitch`: how much of the head's nods the upper body bends forward and back too (0: none). */
+    follow: { sec: number; yaw: number; wholeSec: number; pitch: number };
     /** Her weight shifts slowly as well: the lean's middle drifts by `deg` over about `sec` (irregular, not a rhythm). */
     drift: { deg: number; sec: number };
     turnWithLean: number;
@@ -195,7 +196,7 @@ export const defaultMotion: Motion = {
     overshoot: 0.08,
     settleSec: 0.3,
     // head, then the upper body 0.15 s later, then the whole of her another 0.15 s later (2026-11-30, the owner)
-    follow: { sec: 0.15, yaw: 0.65, wholeSec: 0.15 },
+    follow: { sec: 0.15, yaw: 0.65, wholeSec: 0.15, pitch: 0 },
     drift: { deg: 1.5, sec: 25 },
     turnWithLean: -0.5,
     tiltWithLean: 1,

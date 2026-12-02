@@ -139,7 +139,7 @@ export class Signals {
   private readonly gazeX: Wander;
   private readonly gazeY: Wander;
   /** The body follows the head a moment later (its tilt and a little of its turn). */
-  private readonly bodyFollow = { roll: new Spring(), yaw: new Spring(), whole: new Spring() };
+  private readonly bodyFollow = { roll: new Spring(), yaw: new Spring(), whole: new Spring(), pitch: new Spring() };
   /** The head's nodding, all of it together, smoothed a little (a nod on a word on top of a swing: no flicker). */
   private readonly pitchSmooth = new Spring();
   /** Her weight shifting slowly under the swings. */
@@ -319,7 +319,8 @@ export class Signals {
     const all = lagged(this.bodyFollow.whole, bent, sw.follow.wholeSec);
     const body: Turn = {
       yaw: follow(this.bodyFollow.yaw, (at.turn + sw.turnWithLean * at.lean) * sw.follow.yaw) + this.held.yaw * 0.2,
-      pitch: 0,
+      // forward and back with the head's nods (not with her head held low), a moment after it
+      pitch: sw.follow.pitch ? follow(this.bodyFollow.pitch, (at.nod + nod) * sw.follow.pitch) : 0,
       roll: bent * sw.leanTo.body,
     };
     const wm = m.whole;
