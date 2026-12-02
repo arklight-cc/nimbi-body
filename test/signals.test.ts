@@ -480,6 +480,9 @@ describe('the signals', () => {
     }
     // naming the formulas as they are moves her the same
     expect(JSON.stringify(frames(new Signals(with_({ path: 'minjerk', follow: 'spring' }), mulberry(4)), 4000))).toBe(base);
+    // and the same written out as a formula
+    expect(JSON.stringify(frames(new Signals(with_({ path: 'x*x*x*(x*(x*6-15)+10)', settle: 'x*x*x*(x*(x*6-15)+10)' }), mulberry(4)), 4000))).toBe(base);
+    expect(JSON.stringify(frames(new Signals(with_({ path: 'x^2*(3-2*x)' }), mulberry(4)), 4000))).not.toBe(base);
     expect(() => with_({ path: 'bouncy' })).toThrow(/curves.path/);
     expect(() => with_({ wobble: 'sin' })).toThrow(/curves.wobble/);
   });

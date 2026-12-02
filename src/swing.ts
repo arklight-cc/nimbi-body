@@ -6,6 +6,8 @@
  * that is what makes it irregular rather than a pendulum.
  */
 
+import { formula, type Formula } from './expr.ts';
+
 /** How one axis swings (degrees, or head widths for moving across and up and down). */
 export type SwingSettings = {
   /** How far the swing goes past the middle (median; each swing x e^(spread x a normal draw)). */
@@ -37,11 +39,17 @@ export const SHAPES = {
 } as const;
 export type Shape = keyof typeof SHAPES;
 
+/** A shape by its name, or a formula of x written out (expr.ts). */
+export const shapeOf = (s: string): Formula => (Object.hasOwn(SHAPES, s) ? SHAPES[s as Shape] : formula(s));
+
 export type SwingCurves = {
-  /** The way along a swing (mixed with an even speed by `ease`). */
-  path: Shape;
-  /** Back from past the end (overshoot). */
-  settle: Shape;
+  /**
+   * The way along a swing (mixed with an even speed by `ease`): a name, or a formula of x written out
+   * (0 to 1 of the time to 0 to 1 of the way; it must give 0 at 0 and 1 at 1).
+   */
+  path: Shape | string;
+  /** Back from past the end (overshoot): as `path`. */
+  settle: Shape | string;
   /** The turns rounded over cornerSec: "spring" (critically damped, never past it) or "none". */
   corner: 'spring' | 'none';
   /** How far each swing goes: "lognormal" (reach x e^(reachSpread x a normal draw)) or "fixed" (reach). */
@@ -52,13 +60,23 @@ export type SwingCurves = {
   hold: 'exponential' | 'fixed';
   /** The body and the whole of her after the head, and the smoothed nod: "spring" (critically damped) or "exp" (first-order). */
   follow: 'spring' | 'exp';
-  /** The nod with a stressed word: "sin2" (sin squared: soft at both ends) or "sin" (half a sine). */
-  accent: 'sin2' | 'sin';
+  /**
+   * The nod with a stressed word: "sin2" (sin squared: soft at both ends), "sin" (half a sine), or a formula of x
+   * (0 to 1 of its time to how far down, 1 the most; it must give 0 at 0 and at 1).
+   */
+  accent: 'sin2' | 'sin' | string;
   /** The slow shift of her weight: "noise" (fractal value noise, smootherstep) or "none". */
   drift: 'noise' | 'none';
 };
 
 export const defaultCurves: SwingCurves = { path: 'minjerk', settle: 'minjerk', corner: 'spring', reach: 'lognormal', length: 'lognormal', hold: 'exponential', follow: 'spring', accent: 'sin2', drift: 'noise' };
+
+/** The accent's nod by name or formula (x: 0 to 1 of its time). */
+export const accentOf = (s: string): Formula =>
+  s === 'sin2' ? (x) => Math.sin(Math.PI * x) ** 2 : s === 'sin' ? (x) => Math.sin(Math.PI * x) : formula(s);
+
+/** The parts that also take a formula written out, and where it must start and end. */
+export const CURVE_FORMULAS: Partial<Record<keyof SwingCurves, [number, number]>> = { path: [0, 1], settle: [0, 1], accent: [0, 0] };
 
 /** Each curve's names (for checking the settings). */
 export const CURVE_NAMES: Record<keyof SwingCurves, readonly string[]> = {
@@ -115,11 +133,11 @@ export class Swing {
     const u = Math.min(1, this.t / this.len);
     // eased in and out (curves.path), mixed with an even speed
     const k = Math.min(1, Math.max(0, ease));
-    const smooth = SHAPES[curves.path];
+    const smooth = shapeOf(curves.path);
     const o = Math.max(0, overshoot);
     let along = (1 + o) * ((1 - k) * u + k * smooth(u));
     // past the end a little, then back while she stays (curves.settle)
-    if (o > 0 && this.t > this.len) along = 1 + o - o * SHAPES[curves.settle](Math.min(1, (this.t - this.len) / Math.max(0.01, settleSec * slow)));
+    if (o > 0 && this.t > this.len) along = 1 + o - o * shapeOf(curves.settle)(Math.min(1, (this.t - this.len) / Math.max(0.01, settleSec * slow)));
     const target = this.from + (this.to - this.from) * along;
     this.at = target;
     if (curves.corner === 'none') {

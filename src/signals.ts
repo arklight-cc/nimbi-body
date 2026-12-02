@@ -22,7 +22,7 @@
 import type { BodyState } from '@arklight/nimbi-kernel';
 import type { BodyConfig } from './config.ts';
 import type { Pose, Turn } from './engine.ts';
-import { Swing } from './swing.ts';
+import { Swing, accentOf } from './swing.ts';
 
 /** An event as the window sends it. */
 export type BodyEvent = { name: string; data: unknown };
@@ -288,8 +288,10 @@ export class Signals {
     if (this.accentMs >= 0) {
       this.accentMs += dtMs;
       const ac = m.accent;
+      // (the named ones reckoned as they always were, to the last digit)
       const ph = Math.sin((Math.PI * this.accentMs) / ac.ms);
-      nod += this.accentMs < ac.ms ? ac.nodDeg * (sw.curves.accent === 'sin' ? ph : ph * ph) : 0;
+      const shape = sw.curves.accent === 'sin2' ? ph * ph : sw.curves.accent === 'sin' ? ph : accentOf(sw.curves.accent)(this.accentMs / ac.ms);
+      nod += this.accentMs < ac.ms ? ac.nodDeg * shape : 0;
       if (this.accentMs >= ac.ms) this.accentMs = -1;
     }
     if (this.nodMs >= 0) {

@@ -4,7 +4,8 @@
  * the same manner, copy `motion`. The token is never in it (the file may be passed on): it is given at start.
  */
 
-import { CURVE_NAMES, defaultCurves, type SwingCurves, type SwingSettings } from './swing.ts';
+import { CURVE_FORMULAS, CURVE_NAMES, defaultCurves, type SwingCurves, type SwingSettings } from './swing.ts';
+import { expectAt, formula } from './expr.ts';
 
 export type FeelingLook = { expression: string; weight?: number };
 
@@ -130,7 +131,8 @@ export interface Motion {
   byFeeling: Record<string, FeelingMotion>;
 }
 
-export type SoftLimit = { curve: 'clamp' } | { curve: 'tanh'; from: number };
+/** "clamp", "tanh" from a share, or a formula of x (how far the turn is, x its limit) to how far it goes (x its limit). */
+export type SoftLimit = { curve: 'clamp' } | { curve: 'tanh'; from: number } | { curve: string };
 
 export interface BodyConfig {
   /** The core's window. */
@@ -153,7 +155,9 @@ export interface BodyConfig {
   /**
    * How turns meet the model's own limits, for engines whose models have limits. `curve` names the formula, so a
    * saved setting keeps moving the same way when new ones are added: "tanh" eases in from `from` of the way to the
-   * limit (0 to 1; e.g. 0.6), "clamp" stops them flat at it (the model's own way). Left out: "clamp".
+   * limit (0 to 1; e.g. 0.6), "clamp" stops them flat at it (the model's own way), or a formula of x written out
+   * (how far the turn is, 1 its limit, to how far it goes, 1 the limit; it must give 0 at 0), e.g.
+   * "min(x, 0.6 + 0.4*tanh(max(0, x-0.6)/0.4))", the same as "tanh" from 0.6. Left out: "clamp".
    */
   softLimit?: SoftLimit;
 }
@@ -245,7 +249,15 @@ export function parseConfig(raw: unknown): BodyConfig {
   };
   const sl = cfg.softLimit as Record<string, unknown> | undefined;
   if (sl !== undefined) {
-    if (!isObj(sl) || (sl.curve !== 'clamp' && sl.curve !== 'tanh')) throw new Error('softLimit wants { "curve": "tanh", "from": 0.6 } or { "curve": "clamp" }');
+    if (!isObj(sl) || typeof sl.curve !== 'string') throw new Error('softLimit wants { "curve": "tanh", "from": 0.6 }, { "curve": "clamp" } or { "curve": "<a formula of x>" }');
+    if (sl.curve !== 'clamp' && sl.curve !== 'tanh') {
+      try {
+        formula(sl.curve);
+      } catch (e) {
+        throw new Error(`softLimit.curve wants "tanh", "clamp" or a formula of x: ${(e as Error).message}`);
+      }
+      expectAt(sl.curve, 0, 0, 'softLimit.curve');
+    }
     if (sl.curve === 'tanh' && !(typeof sl.from === 'number' && sl.from > 0 && sl.from < 1)) throw new Error('softLimit.from wants a share between 0 and 1 (e.g. 0.6)');
   }
   for (const [f, look] of Object.entries(cfg.feelings)) if (!isObj(look) || typeof look.expression !== 'string') throw new Error(`feelings.${f} wants { "expression": "<the model's name>" }`);
@@ -261,7 +273,16 @@ export function parseConfig(raw: unknown): BodyConfig {
   if (!(m.swing.cornerSec > 0)) throw new Error('motion.swing.cornerSec wants seconds above 0');
   for (const [k, names] of Object.entries(CURVE_NAMES)) {
     const v = (m.swing.curves as Record<string, unknown>)[k];
-    if (!names.includes(v as string)) throw new Error(`motion.swing.curves.${k} wants one of: ${names.join(', ')}`);
+    if (names.includes(v as string)) continue;
+    const ends = CURVE_FORMULAS[k as keyof SwingCurves];
+    if (!ends || typeof v !== 'string') throw new Error(`motion.swing.curves.${k} wants one of: ${names.join(', ')}`);
+    try {
+      formula(v);
+    } catch (e) {
+      throw new Error(`motion.swing.curves.${k} wants one of ${names.join(', ')}, or a formula of x: ${(e as Error).message}`);
+    }
+    expectAt(v, 0, ends[0], `motion.swing.curves.${k}`);
+    expectAt(v, 1, ends[1], `motion.swing.curves.${k}`);
   }
   for (const k of Object.keys(m.swing.curves)) if (!(k in CURVE_NAMES)) throw new Error(`motion.swing.curves.${k}: no such part (${Object.keys(CURVE_NAMES).join(', ')})`);
   return cfg;
