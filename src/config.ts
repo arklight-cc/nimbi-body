@@ -141,6 +141,11 @@ export interface BodyConfig {
    * top: where the top of the model is, as a share of the height (each engine reads what it can).
    */
   frame?: { zoom?: number; top?: number };
+  /**
+   * Turns eased into the model's own limits from this share of the way (0 to 1; e.g. 0.6), for engines whose
+   * models have limits. Left out: none, the model stops them flat at its limit.
+   */
+  softLimit?: number;
 }
 
 export const defaultMotion: Motion = {
@@ -224,7 +229,9 @@ export function parseConfig(raw: unknown): BodyConfig {
     gestures: (isObj(raw.gestures) ? raw.gestures : {}) as BodyConfig['gestures'],
     motion: merge(defaultMotion, raw.motion),
     ...(isObj(raw.frame) ? { frame: raw.frame as BodyConfig['frame'] } : {}),
+    ...(raw.softLimit !== undefined ? { softLimit: raw.softLimit as number } : {}),
   };
+  if (cfg.softLimit !== undefined && !(typeof cfg.softLimit === 'number' && cfg.softLimit > 0 && cfg.softLimit < 1)) throw new Error('softLimit wants a share between 0 and 1 (e.g. 0.6)');
   for (const [f, look] of Object.entries(cfg.feelings)) if (!isObj(look) || typeof look.expression !== 'string') throw new Error(`feelings.${f} wants { "expression": "<the model's name>" }`);
   const m = cfg.motion;
   range(m.blink.everySec, 'motion.blink.everySec');
