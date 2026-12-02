@@ -6,6 +6,7 @@
 
 import { CURVE_FORMULAS, CURVE_NAMES, defaultCurves, type SwingCurves, type SwingSettings } from './swing.ts';
 import { expectAt, formula } from './expr.ts';
+import type { TurnLimits } from './limit.ts';
 
 export type FeelingLook = { expression: string; weight?: number };
 
@@ -160,6 +161,11 @@ export interface BodyConfig {
    * "min(x, 0.6 + 0.4*tanh(max(0, x-0.6)/0.4))", the same as "tanh" from 0.6. Left out: "clamp".
    */
   softLimit?: SoftLimit;
+  /**
+   * The model's own limits for the head's and the body's turns, in the pose's degrees, [least, most] each
+   * (Hiyori: the head 30 each way, the body 10). softLimit eases the turns into them; left out, none.
+   */
+  limits?: { head?: TurnLimits; body?: TurnLimits };
 }
 
 export const defaultMotion: Motion = {
@@ -246,7 +252,19 @@ export function parseConfig(raw: unknown): BodyConfig {
     motion: merge(defaultMotion, raw.motion),
     ...(isObj(raw.frame) ? { frame: raw.frame as BodyConfig['frame'] } : {}),
     ...(raw.softLimit !== undefined ? { softLimit: raw.softLimit as SoftLimit } : {}),
+    ...(raw.limits !== undefined ? { limits: raw.limits as BodyConfig['limits'] } : {}),
   };
+  if (cfg.limits !== undefined) {
+    if (!isObj(cfg.limits)) throw new Error('limits wants { "head": { "yaw": [-30, 30], ... }, "body": { ... } }');
+    for (const [part, turns] of Object.entries(cfg.limits)) {
+      if (part !== 'head' && part !== 'body') throw new Error(`limits.${part}: only head and body`);
+      if (!isObj(turns)) throw new Error(`limits.${part} wants { "yaw": [-30, 30], ... }`);
+      for (const [axis, l] of Object.entries(turns)) {
+        if (!['yaw', 'pitch', 'roll'].includes(axis)) throw new Error(`limits.${part}.${axis}: only yaw, pitch and roll`);
+        if (!Array.isArray(l) || l.length !== 2 || !(typeof l[0] === 'number' && typeof l[1] === 'number' && l[0] <= 0 && l[1] >= 0)) throw new Error(`limits.${part}.${axis} wants [least, most] (least 0 or below, most 0 or above)`);
+      }
+    }
+  }
   const sl = cfg.softLimit as Record<string, unknown> | undefined;
   if (sl !== undefined) {
     if (!isObj(sl) || typeof sl.curve !== 'string') throw new Error('softLimit wants { "curve": "tanh", "from": 0.6 }, { "curve": "clamp" } or { "curve": "<a formula of x>" }');

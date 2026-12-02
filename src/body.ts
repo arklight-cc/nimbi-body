@@ -5,6 +5,7 @@
 import { WindowClient, type ClientStatus } from './client.ts';
 import type { BodyConfig } from './config.ts';
 import type { Engine } from './engine.ts';
+import { limitPose } from './limit.ts';
 import { Signals } from './signals.ts';
 
 /** Calls back once a frame with the ms since the last (requestAnimationFrame in a browser). Returns a stop. */
@@ -47,7 +48,7 @@ export class Body {
   async start(): Promise<void> {
     await this.engine.load(this.cfg.model);
     this.client.start();
-    this.stopClock = this.clock((dt) => this.engine.update(this.signals.tick(dt), dt));
+    this.stopClock = this.clock((dt) => this.engine.update(limitPose(this.signals.tick(dt), this.cfg), dt));
   }
 
   stop(): void {
