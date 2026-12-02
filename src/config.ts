@@ -123,6 +123,8 @@ export interface Motion {
   byFeeling: Record<string, FeelingMotion>;
 }
 
+export type SoftLimit = { curve: 'clamp' } | { curve: 'tanh'; from: number };
+
 export interface BodyConfig {
   /** The core's window. */
   window: { url: string };
@@ -142,10 +144,11 @@ export interface BodyConfig {
    */
   frame?: { zoom?: number; top?: number };
   /**
-   * Turns eased into the model's own limits from this share of the way (0 to 1; e.g. 0.6), for engines whose
-   * models have limits. Left out: none, the model stops them flat at its limit.
+   * How turns meet the model's own limits, for engines whose models have limits. `curve` names the formula, so a
+   * saved setting keeps moving the same way when new ones are added: "tanh" eases in from `from` of the way to the
+   * limit (0 to 1; e.g. 0.6), "clamp" stops them flat at it (the model's own way). Left out: "clamp".
    */
-  softLimit?: number;
+  softLimit?: SoftLimit;
 }
 
 export const defaultMotion: Motion = {
@@ -229,9 +232,13 @@ export function parseConfig(raw: unknown): BodyConfig {
     gestures: (isObj(raw.gestures) ? raw.gestures : {}) as BodyConfig['gestures'],
     motion: merge(defaultMotion, raw.motion),
     ...(isObj(raw.frame) ? { frame: raw.frame as BodyConfig['frame'] } : {}),
-    ...(raw.softLimit !== undefined ? { softLimit: raw.softLimit as number } : {}),
+    ...(raw.softLimit !== undefined ? { softLimit: raw.softLimit as SoftLimit } : {}),
   };
-  if (cfg.softLimit !== undefined && !(typeof cfg.softLimit === 'number' && cfg.softLimit > 0 && cfg.softLimit < 1)) throw new Error('softLimit wants a share between 0 and 1 (e.g. 0.6)');
+  const sl = cfg.softLimit as Record<string, unknown> | undefined;
+  if (sl !== undefined) {
+    if (!isObj(sl) || (sl.curve !== 'clamp' && sl.curve !== 'tanh')) throw new Error('softLimit wants { "curve": "tanh", "from": 0.6 } or { "curve": "clamp" }');
+    if (sl.curve === 'tanh' && !(typeof sl.from === 'number' && sl.from > 0 && sl.from < 1)) throw new Error('softLimit.from wants a share between 0 and 1 (e.g. 0.6)');
+  }
   for (const [f, look] of Object.entries(cfg.feelings)) if (!isObj(look) || typeof look.expression !== 'string') throw new Error(`feelings.${f} wants { "expression": "<the model's name>" }`);
   const m = cfg.motion;
   range(m.blink.everySec, 'motion.blink.everySec');
