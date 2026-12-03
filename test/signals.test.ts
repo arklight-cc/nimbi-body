@@ -503,6 +503,21 @@ describe('the signals', () => {
     expect(() => parseConfig({ engine: 't', model: 'm', motion: { gaze: { quietSaccade: -1 } } })).toThrow(/quietSaccade/);
   });
 
+  it('the eyes glide to each new place, never snapping there in a frame', () => {
+    const s = new Signals(parseConfig({ engine: 't', model: 'm', motion: { swing: noSwing, gaze: { contact: 0, saccade: 0.6, quietSaccade: 0.6, saccadeEverySec: [0.3, 0.6] } } }), mulberry(5));
+    let last = s.tick(20).gaze.x;
+    let worst = 0;
+    let moved = 0;
+    for (let f = 0; f < 50 * 30; f++) {
+      const x = s.tick(20).gaze.x;
+      worst = Math.max(worst, Math.abs(x - last));
+      moved = Math.max(moved, Math.abs(x));
+      last = x;
+    }
+    expect(moved).toBeGreaterThan(0.4); // the eyes do go places
+    expect(worst).toBeLessThan(0.15); // a jump of up to 1.2 spread over several frames
+  });
+
   it('stops thinking by itself after a while', () => {
     const s = new Signals(cfg, () => 0.1);
     s.apply({ name: 'hear.stop', data: {} });

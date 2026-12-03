@@ -78,27 +78,46 @@ export class Noise {
   }
 }
 
-/** A value that drifts to a new random target every [min, max] seconds, smoothly. */
+/**
+ * A value that drifts to a new random target every [min, max] seconds, smoothly. With `glide` ({ baseMs,
+ * perUnitMs }), each move is an S curve (smoothstep) that takes baseMs plus perUnitMs per unit it goes, so a
+ * long move takes longer and none snaps in a frame or two (an eased jump of 0.6 in 30 ms read as a jerk).
+ */
 class Wander {
   value = 0;
   private target = 0;
   private left = 0;
+  private from = 0;
+  private t = 1;
+  private dur = 1;
   constructor(
     private readonly rnd: () => number,
     private readonly smoothMs: number,
+    private readonly glide?: { baseMs: number; perUnitMs: number },
   ) {}
+  private aim(target: number): void {
+    this.target = target;
+    if (!this.glide) return;
+    this.from = this.value;
+    this.t = 0;
+    this.dur = this.glide.baseMs + this.glide.perUnitMs * Math.abs(target - this.value);
+  }
   step(dtMs: number, amp: number, everySec: readonly [number, number], centre = 0): number {
     this.left -= dtMs;
     if (this.left <= 0) {
-      this.target = centre + (this.rnd() * 2 - 1) * amp;
+      this.aim(centre + (this.rnd() * 2 - 1) * amp);
       this.left = (everySec[0] + (everySec[1] - everySec[0]) * this.rnd()) * 1000;
     }
-    this.value = ease(this.value, this.target, dtMs, this.smoothMs);
+    if (this.glide) {
+      this.t = Math.min(1, this.t + dtMs / this.dur);
+      const s = this.t * this.t * (3 - 2 * this.t);
+      this.value = this.from + (this.target - this.from) * s;
+    } else this.value = ease(this.value, this.target, dtMs, this.smoothMs);
     return this.value;
   }
-  /** Jumps to a target now (and holds it until the next turn). */
+  /** Goes to a target now (and holds it until the next turn). */
   set(target: number, holdMs: number): void {
-    this.target = target;
+    this.aim(target);
     this.left = holdMs;
   }
 }
@@ -175,9 +194,10 @@ export class Signals {
     this.swings = { lean: new Swing(rnd), neck: new Swing(rnd), turn: new Swing(rnd), nod: new Swing(rnd), bob: new Swing(rnd), sway: new Swing(rnd) };
     this.armDrift = { left: new Noise(rnd, 2), right: new Noise(rnd, 2) };
     this.drift = new Noise(rnd, 3);
-    // the eyes jump (a saccade takes tens of ms)
-    this.gazeX = new Wander(rnd, 30);
-    this.gazeY = new Wander(rnd, 30);
+    // the eyes move quickly but smoothly: 70 ms, and 150 ms more per unit of the way (a jump of 0.6 in ~160 ms)
+    const glide = { baseMs: 70, perUnitMs: 150 };
+    this.gazeX = new Wander(rnd, 30, glide);
+    this.gazeY = new Wander(rnd, 30, glide);
   }
 
   /** Takes one event from the window (others are ignored). */
