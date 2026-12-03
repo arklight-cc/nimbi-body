@@ -567,3 +567,25 @@ describe('the signals', () => {
     expect(frames(new Signals(cfg, mulberry(3)), 3000).every((p) => p.body.pitch === 0)).toBe(true);
   });
 });
+
+describe('the head as one motion (swing.withTurn)', () => {
+  const only = (withTurn?: object) =>
+    new Signals(parseConfig({ engine: 't', model: 'm', motion: { quietHeadDown: 0, gaze: { saccade: 0 }, swing: { ...noSwing, turn: { reach: 15, centre: 0, pause: 0 }, nod: { reach: 0, centre: 0 }, drift: { deg: 0, sec: 25 }, follow: { sec: 0 }, pitchSmoothSec: 0, withTurn } } }), mulberry(4));
+  it('tilts against the turn at once and nods ahead of it', () => {
+    const s = only({ tilt: -0.5, nod: 0.3, nodLeadSec: 0.3 });
+    const p: Pose[] = [];
+    for (let f = 0; f < 50 * 20; f++) p.push(s.tick(20));
+    for (const q of p.slice(100)) expect(q.head.roll).toBeCloseTo(-0.5 * q.head.yaw, 5);
+    // the nod now is 0.3 x the turn 0.3 s (15 frames) from now
+    for (let i = 100; i < p.length - 15; i += 7) expect(p[i]!.head.pitch).toBeCloseTo(0.3 * p[i + 15]!.head.yaw, 1);
+  });
+  it('left out: the turn alone', () => {
+    const s = only();
+    for (let f = 0; f < 500; f++) {
+      const q = s.tick(20);
+      expect(q.head.roll).toBeCloseTo(0, 5);
+      expect(q.head.pitch).toBeCloseTo(0, 5);
+    }
+    expect(() => parseConfig({ engine: 't', model: 'm', motion: { swing: { withTurn: { tilt: 5, nod: 0, nodLeadSec: 0.3 } } } })).toThrow(/withTurn/);
+  });
+});

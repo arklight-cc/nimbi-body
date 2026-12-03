@@ -169,12 +169,26 @@ export class Signals {
   private readonly pitchSmooth = new Spring();
   /** Her weight shifting slowly under the swings. */
   private readonly drift: Noise;
+  /** The turn swing's recent values (ms of her clock, degrees), for the turn shown nodLeadSec after the nod's. */
+  private turnPast: [number, number][] = [];
   /** A small nod with a stressed word: ms into it, or -1; and when the last came. */
   private accentMs = -1;
   private lastAccent = -1e9;
   private lastBlink = -1e9;
   /** When her voice was last on (ms of her clock). */
   private lastVoice = -1e9;
+
+  /** The turn swing as it was agoMs before now (now's value v kept for later; at once while there is no past). */
+  private turnAgo(v: number, agoMs: number): number {
+    const p = this.turnPast;
+    p.push([this.now, v]);
+    const when = this.now - agoMs;
+    while (p.length > 2 && p[1]![0] <= when) p.shift();
+    const [t0, v0] = p[0]!;
+    if (when <= t0 || p.length < 2) return v0;
+    const [t1, v1] = p[1]!;
+    return v0 + ((v1 - v0) * (when - t0)) / Math.max(1e-9, t1 - t0);
+  }
 
   /** v a moment later (sec; 0.02 or less: at once), the way motion.swing.curves.follow says. */
   private lagged(sp: Spring, v: number, dtMs: number, sec: number): number {
@@ -333,11 +347,21 @@ export class Signals {
     const down = (asleep ? m.asleepHeadDown : this.state === 'drowsy' ? m.drowsyHeadDown : 0) + (awake && !speaking ? m.quietHeadDown : 0) + (fm.headDown ?? 0);
     const tilt = (this.listening ? m.listening.tilt : 0) + (fm.tilt ?? 0);
     this.held = { yaw: ease(this.held.yaw, fm.turn ?? 0, dtMs, 400), pitch: ease(this.held.pitch, down, dtMs, 400), roll: ease(this.held.roll, tilt, dtMs, 400) };
+    // the head as one motion (withTurn): the nod goes with the turn as it is now, the turn is shown nodLeadSec
+    // later (so the nod leads), and the tilt goes with the turn shown
+    const wt = sw.withTurn;
+    let turnNod = 0;
+    let turnTilt = 0;
+    if (wt) {
+      turnNod = wt.nod * at.turn;
+      at.turn = this.turnAgo(at.turn, wt.nodLeadSec * 1000);
+      turnTilt = wt.tilt * at.turn;
+    }
     const head: Turn = {
       yaw: at.turn + sw.turnWithLean * at.lean + this.held.yaw,
-      pitch: this.lagged(this.pitchSmooth, at.nod + this.held.pitch + nod, dtMs, sw.pitchSmoothSec),
+      pitch: this.lagged(this.pitchSmooth, at.nod + turnNod + this.held.pitch + nod, dtMs, sw.pitchSmoothSec),
       // the neck bends with the body (the head tilts with the lean), and a little on its own
-      roll: sw.tiltWithLean * at.lean + at.neck + this.held.roll,
+      roll: sw.tiltWithLean * at.lean + at.neck + turnTilt + this.held.roll,
     };
     // the upper body: bent with the lean (as much as leanTo.body says) and turned a little with the head, a
     // moment after the head (head and body at once looks robotic: motion tips for 2D avatars); away a little with a feeling

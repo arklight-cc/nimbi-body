@@ -82,6 +82,13 @@ export interface Motion {
     drift: { deg: number; sec: number };
     turnWithLean: number;
     tiltWithLean: number;
+    /**
+     * The head as one motion: it tilts `tilt` x its turn at once (degrees per degree; on the owner's video 1 the
+     * tilt left after the lean went against the turn, r -0.91), and nods `nod` x its turn as it will be
+     * `nodLeadSec` later (the nod a little ahead of the turn there, r +0.36 at 0.33 s), so the head's path is a
+     * loop, not a line. Left out: none.
+     */
+    withTurn?: { tilt: number; nod: number; nodLeadSec: number };
     /** The whole avatar slides a little with the lean, the same way: head widths per degree (the stream's chest: 0.003). */
     slideWithLean: number;
     leanTo: { whole: number; body: number };
@@ -303,6 +310,8 @@ export function parseConfig(raw: unknown): BodyConfig {
     if (!(w.sec > 0)) throw new Error(`motion.swing.${k}.sec wants seconds above 0`);
   }
   if (!(m.swing.cornerSec > 0)) throw new Error('motion.swing.cornerSec wants seconds above 0');
+  const wt = m.swing.withTurn;
+  if (wt !== undefined && !(isObj(wt) && Math.abs(wt.tilt) <= 2 && Math.abs(wt.nod) <= 2 && wt.nodLeadSec >= 0 && wt.nodLeadSec <= 1)) throw new Error('motion.swing.withTurn wants { "tilt": -2 to 2, "nod": -2 to 2, "nodLeadSec": 0 to 1 }');
   for (const [k, names] of Object.entries(CURVE_NAMES)) {
     const v = (m.swing.curves as Record<string, unknown>)[k];
     if (names.includes(v as string)) continue;
