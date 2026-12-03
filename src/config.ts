@@ -120,10 +120,12 @@ export interface Motion {
    * `contact` (0 to 1): how much the eyes stay on you while the head drifts (they turn back against it, as
    * people keep eye contact; `contactDeg`: the head's turn the eyes can fully make up for); `quietContact`: the
    * same while she is not speaking (left out: as `contact`), so her eyes can be freer then; `quietSaccade`: the
-   * eyes' jumps while she is not speaking (left out: as `saccade`). Not during a glance
-   * aside or while thinking.
+   * eyes' jumps while she is not speaking (left out: as `saccade`). `centreBias` (1 or more, left out: 1): how
+   * much the jumps keep near the middle; each lands at saccade x r^centreBias of the way out, r even from 0 to 1,
+   * so 1 is even and 2 lands within half the range three times in four, now and then out to the edge. Not
+   * during a glance aside or while thinking.
    */
-  gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; quietContact?: number; quietSaccade?: number; contactDeg: number };
+  gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; quietContact?: number; quietSaccade?: number; centreBias?: number; contactDeg: number };
   /** Listening: a nod when they stop with chance nodChance, and now and then while they go on; the head tilted. */
   listening: { nodChance: number; nodEverySec: [number, number]; tilt: number };
   /** A nod: how deep (degrees) and how long (ms). */
@@ -292,6 +294,7 @@ export function parseConfig(raw: unknown): BodyConfig {
   range(m.blink.everySec, 'motion.blink.everySec');
   range(m.gaze.saccadeEverySec, 'motion.gaze.saccadeEverySec');
   if (m.gaze.quietSaccade !== undefined && !(m.gaze.quietSaccade >= 0 && m.gaze.quietSaccade <= 1)) throw new Error('motion.gaze.quietSaccade wants a share, 0 to 1');
+  if (m.gaze.centreBias !== undefined && !(m.gaze.centreBias >= 1 && m.gaze.centreBias <= 5)) throw new Error('motion.gaze.centreBias wants 1 to 5');
   if (m.gaze.quietContact !== undefined && !(m.gaze.quietContact >= 0 && m.gaze.quietContact <= 1)) throw new Error('motion.gaze.quietContact wants a share, 0 to 1');
   range(m.listening.nodEverySec, 'motion.listening.nodEverySec');
   for (const k of ['lean', 'neck', 'turn', 'nod', 'bob', 'sway'] as const) {

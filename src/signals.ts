@@ -102,10 +102,12 @@ class Wander {
     this.t = 0;
     this.dur = this.glide.baseMs + this.glide.perUnitMs * Math.abs(target - this.value);
   }
-  step(dtMs: number, amp: number, everySec: readonly [number, number], centre = 0): number {
+  /** `bias` 1: the new target anywhere in ±amp evenly; more: nearer the middle more often (r^bias of the way). */
+  step(dtMs: number, amp: number, everySec: readonly [number, number], centre = 0, bias = 1): number {
     this.left -= dtMs;
     if (this.left <= 0) {
-      this.aim(centre + (this.rnd() * 2 - 1) * amp);
+      const r = this.rnd() * 2 - 1;
+      this.aim(centre + Math.sign(r) * Math.abs(r) ** bias * amp);
       this.left = (everySec[0] + (everySec[1] - everySec[0]) * this.rnd()) * 1000;
     }
     if (this.glide) {
@@ -369,8 +371,9 @@ export class Signals {
     if (this.thinking && this.now - this.thinkingSince > 4000) this.stopThinking();
     // the jumps: bigger while she is not speaking if quietSaccade says so
     const saccade = speaking ? m.gaze.saccade : (m.gaze.quietSaccade ?? m.gaze.saccade);
-    const gx = this.gazeX.step(dtMs, this.lookingAway ? 0 : saccade, m.gaze.saccadeEverySec, 0);
-    const gy = this.gazeY.step(dtMs, this.lookingAway ? 0 : saccade * 0.6, m.gaze.saccadeEverySec, 0);
+    const bias = m.gaze.centreBias ?? 1;
+    const gx = this.gazeX.step(dtMs, this.lookingAway ? 0 : saccade, m.gaze.saccadeEverySec, 0, bias);
+    const gy = this.gazeY.step(dtMs, this.lookingAway ? 0 : saccade * 0.6, m.gaze.saccadeEverySec, 0, bias);
     // eye contact: the eyes turn back against the head's turn (not while thinking); freer while she is not
     // speaking if quietContact says so, eased so the eyes do not jump as she starts or stops
     const contact = speaking ? m.gaze.contact : (m.gaze.quietContact ?? m.gaze.contact);

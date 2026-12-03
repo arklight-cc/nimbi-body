@@ -518,6 +518,24 @@ describe('the signals', () => {
     expect(worst).toBeLessThan(0.15); // a jump of up to 1.2 spread over several frames
   });
 
+  it('centreBias keeps the eyes near the middle more often, out to the edge now and then', () => {
+    const where = (centreBias: number) => {
+      const s = new Signals(parseConfig({ engine: 't', model: 'm', motion: { swing: noSwing, gaze: { contact: 0, saccade: 1, centreBias, saccadeEverySec: [0.3, 0.6] } } }), mulberry(9));
+      const v: number[] = [];
+      for (let f = 0; f < 50 * 300; f++) {
+        const x = Math.abs(s.tick(20).gaze.x);
+        if (f % 25 === 0) v.push(x);
+      }
+      v.sort((a, b) => a - b);
+      return { median: v[Math.floor(v.length / 2)]!, far: v[Math.floor(v.length * 0.97)]! };
+    };
+    const even = where(1);
+    const kept = where(2);
+    expect(kept.median).toBeLessThan(even.median * 0.7);
+    expect(kept.far).toBeGreaterThan(0.8); // still out to the edge now and then
+    expect(() => parseConfig({ engine: 't', model: 'm', motion: { gaze: { centreBias: 0.5 } } })).toThrow(/centreBias/);
+  });
+
   it('stops thinking by itself after a while', () => {
     const s = new Signals(cfg, () => 0.1);
     s.apply({ name: 'hear.stop', data: {} });
