@@ -20,7 +20,7 @@
  * - drowsy and asleep, the head drops and the swings get small and slow.
  */
 import type { BodyState } from '@arklight/nimbi-kernel';
-import type { BodyConfig } from './config.ts';
+import { SWING_AXES, type BodyConfig } from './config.ts';
 import type { Pose, Turn } from './engine.ts';
 import { Swing, accentOf } from './swing.ts';
 
@@ -103,7 +103,7 @@ class Wander {
   }
 }
 
-const AXES = ['lean', 'neck', 'turn', 'nod', 'bob', 'sway'] as const;
+const AXES = SWING_AXES;
 
 export class Signals {
   private level = 0;
@@ -128,6 +128,8 @@ export class Signals {
   /** How large and how slow the swings are now, eased (quiet, asleep, a feeling come and go gently). */
   private size = 1;
   private slow = 1;
+  /** Each axis's own size against `size` (quiet.byAxis), eased the same way. */
+  private axisSize: Record<(typeof AXES)[number], number> = { lean: 1, neck: 1, turn: 1, nod: 1, bob: 1, sway: 1 };
   /** Things that come and go eased, not jumped: the listening tilt, the feeling's head, sleepiness. */
   private held: Turn = { yaw: 0, pitch: 0, roll: 0 };
   private readonly armDrift: { left: Noise; right: Noise };
@@ -269,7 +271,10 @@ export class Signals {
     const mode = asleep ? sw.asleep : speaking ? { size: 1, slow: 1 } : sw.quiet;
     this.size = ease(this.size, mode.size * (fm.sway ?? 1), dtMs, 600);
     this.slow = ease(this.slow, mode.slow / (fm.tempo ?? 1), dtMs, 600);
-    const at = Object.fromEntries(AXES.map((k) => [k, this.swings[k].step(dtMs, sw[k], this.size, this.slow, sw.cornerSec, sw.ease, sw.overshoot, sw.settleSec, sw.curves)])) as Record<(typeof AXES)[number], number>;
+    // quiet, an axis may have its own size (her head tilting more while she moves less otherwise)
+    const byAxis = mode === sw.quiet ? sw.quiet.byAxis : undefined;
+    for (const k of AXES) this.axisSize[k] = ease(this.axisSize[k], byAxis?.[k] !== undefined && mode.size > 0 ? byAxis[k]! / mode.size : 1, dtMs, 600);
+    const at = Object.fromEntries(AXES.map((k) => [k, this.swings[k].step(dtMs, sw[k], this.size * this.axisSize[k], this.slow, sw.cornerSec, sw.ease, sw.overshoot, sw.settleSec, sw.curves)])) as Record<(typeof AXES)[number], number>;
     // her weight shifts slowly under the swings (irregular, over tens of seconds)
     if (sw.curves.drift === 'noise') at.lean += sw.drift.deg * this.size * this.drift.step(dtMs, sw.drift.sec);
     // a big turn of the head: she may blink with it

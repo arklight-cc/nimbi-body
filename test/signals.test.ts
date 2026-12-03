@@ -177,6 +177,25 @@ describe('the signals', () => {
     expect(sd(neck)).toBeLessThan(9);
   });
 
+  it('quiet, one axis may have its own size: the head tilts more while the rest moves less', () => {
+    // only the head's own tilt (neck) and the turn swing, so each can be read on its own
+    const { neck: _n, turn: _t, ...others } = noSwing;
+    const mk = (byAxis?: object) =>
+      parseConfig({ engine: 'test', model: 'm', motion: { quietHeadDown: 0, swing: { ...others, drift: { deg: 0, sec: 25 }, quiet: { size: 0.78, slow: 1.15, ...(byAxis ? { byAxis } : {}) } } } });
+    const tilt = (c: ReturnType<typeof parseConfig>, talking: boolean) => sd(sampled(new Signals(c, mulberry(5)), 600, talking, (p) => p.head.roll));
+    const turn = (c: ReturnType<typeof parseConfig>, talking: boolean) => sd(sampled(new Signals(c, mulberry(5)), 600, talking, (p) => p.head.yaw));
+    const plain = mk();
+    const tilting = mk({ neck: 1.25 });
+    // without it, quiet tilts less; with it, more than while speaking (the game clip's second character: 1.25)
+    expect(tilt(plain, false) / tilt(plain, true)).toBeLessThan(0.9);
+    expect(tilt(tilting, false) / tilt(tilting, true)).toBeGreaterThan(1.1);
+    // the other axes as before (about: the axes draw from one random stream, so their swings differ a little)
+    expect(turn(tilting, false) / turn(plain, false)).toBeGreaterThan(0.9);
+    expect(turn(tilting, false) / turn(plain, false)).toBeLessThan(1.1);
+    expect(() => parseConfig({ engine: 'test', model: 'm', motion: { swing: { quiet: { size: 0.78, slow: 1.15, byAxis: { tail: 2 } } } } })).toThrow(/no such axis/);
+    expect(() => parseConfig({ engine: 'test', model: 'm', motion: { swing: { quiet: { size: 0.78, slow: 1.15, byAxis: { neck: -1 } } } } })).toThrow(/0 or more/);
+  });
+
   it('quiet, less than talking; asleep, small and slow; smooth all the while, never jumping', () => {
     const talk = sampled(new Signals(cfg, mulberry(3)), 600, true, (p) => p.body.roll);
     const quiet = sampled(new Signals(cfg, mulberry(3)), 600, false, (p) => p.body.roll);

@@ -26,6 +26,10 @@ export type FeelingMotion = {
   tempo?: number;
 };
 
+/** The swing axes (motion.swing.<axis>). */
+export const SWING_AXES = ['lean', 'neck', 'turn', 'nod', 'bob', 'sway'] as const;
+export type SwingAxis = (typeof SWING_AXES)[number];
+
 export interface Motion {
   /** How long a change of expression takes (ms). */
   feelingFadeMs: number;
@@ -51,7 +55,9 @@ export interface Motion {
    * (measured against it). `cornerSec` rounds the turns; `ease` (0 to 1) slows her into the end of a swing and out of its start. `leanTo`: where the lean goes: `body` x it bends the
    * upper body (the model's own body tilt, from the hips), `whole` x it turns the whole avatar about
    * `whole.pivot` (0 by default: turning her whole looked too much and not natural).
-   * Not speaking she swings less (`quiet`: size and slowness), asleep much less.
+   * Not speaking she swings less (`quiet`: size and slowness), asleep much less. `quiet.byAxis` sets one axis's
+   * size while quiet apart from the rest (e.g. `{ "neck": 1.25 }`: her head tilts more while quiet though she
+   * moves less otherwise; 1 is its size while speaking).
    */
   swing: {
     lean: SwingSettings;
@@ -86,7 +92,7 @@ export interface Motion {
      * saved one keeps its formulas as new ones are added. Left out: the ones of 2026-12-02 (`defaultCurves`).
      */
     curves: SwingCurves;
-    quiet: { size: number; slow: number };
+    quiet: { size: number; slow: number; byAxis?: Partial<Record<SwingAxis, number>> };
     asleep: { size: number; slow: number };
   };
   /**
@@ -302,6 +308,14 @@ export function parseConfig(raw: unknown): BodyConfig {
     }
     expectAt(v, 0, ends[0], `motion.swing.curves.${k}`);
     expectAt(v, 1, ends[1], `motion.swing.curves.${k}`);
+  }
+  const by = m.swing.quiet.byAxis;
+  if (by !== undefined) {
+    if (!isObj(by)) throw new Error('motion.swing.quiet.byAxis wants { "neck": 1.25, ... }');
+    for (const [k, v] of Object.entries(by)) {
+      if (!(SWING_AXES as readonly string[]).includes(k)) throw new Error(`motion.swing.quiet.byAxis.${k}: no such axis (${SWING_AXES.join(', ')})`);
+      if (typeof v !== 'number' || !(v >= 0)) throw new Error(`motion.swing.quiet.byAxis.${k} wants a size, 0 or more (1: as while speaking)`);
+    }
   }
   for (const k of Object.keys(m.swing.curves)) if (!(k in CURVE_NAMES)) throw new Error(`motion.swing.curves.${k}: no such part (${Object.keys(CURVE_NAMES).join(', ')})`);
   return cfg;
