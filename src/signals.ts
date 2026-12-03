@@ -347,8 +347,10 @@ export class Signals {
     const shoulders = clamp(this.armSpring.shoulders.step(shoulderGoal, dtMs, as.hz, as.damping));
     // the eyes: small jumps; away while thinking (back when she speaks)
     if (this.thinking && this.now - this.thinkingSince > 4000) this.stopThinking();
-    const gx = this.gazeX.step(dtMs, this.lookingAway ? 0 : m.gaze.saccade, m.gaze.saccadeEverySec, 0);
-    const gy = this.gazeY.step(dtMs, this.lookingAway ? 0 : m.gaze.saccade * 0.6, m.gaze.saccadeEverySec, 0);
+    // the jumps: bigger while she is not speaking if quietSaccade says so
+    const saccade = speaking ? m.gaze.saccade : (m.gaze.quietSaccade ?? m.gaze.saccade);
+    const gx = this.gazeX.step(dtMs, this.lookingAway ? 0 : saccade, m.gaze.saccadeEverySec, 0);
+    const gy = this.gazeY.step(dtMs, this.lookingAway ? 0 : saccade * 0.6, m.gaze.saccadeEverySec, 0);
     // eye contact: the eyes turn back against the head's turn (not while thinking); freer while she is not
     // speaking if quietContact says so, eased so the eyes do not jump as she starts or stops
     const contact = speaking ? m.gaze.contact : (m.gaze.quietContact ?? m.gaze.contact);

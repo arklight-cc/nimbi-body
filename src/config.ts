@@ -119,10 +119,11 @@ export interface Motion {
   /**
    * `contact` (0 to 1): how much the eyes stay on you while the head drifts (they turn back against it, as
    * people keep eye contact; `contactDeg`: the head's turn the eyes can fully make up for); `quietContact`: the
-   * same while she is not speaking (left out: as `contact`), so her eyes can be freer then. Not during a glance
+   * same while she is not speaking (left out: as `contact`), so her eyes can be freer then; `quietSaccade`: the
+   * eyes' jumps while she is not speaking (left out: as `saccade`). Not during a glance
    * aside or while thinking.
    */
-  gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; quietContact?: number; contactDeg: number };
+  gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; quietContact?: number; quietSaccade?: number; contactDeg: number };
   /** Listening: a nod when they stop with chance nodChance, and now and then while they go on; the head tilted. */
   listening: { nodChance: number; nodEverySec: [number, number]; tilt: number };
   /** A nod: how deep (degrees) and how long (ms). */
@@ -290,6 +291,7 @@ export function parseConfig(raw: unknown): BodyConfig {
   const m = cfg.motion;
   range(m.blink.everySec, 'motion.blink.everySec');
   range(m.gaze.saccadeEverySec, 'motion.gaze.saccadeEverySec');
+  if (m.gaze.quietSaccade !== undefined && !(m.gaze.quietSaccade >= 0 && m.gaze.quietSaccade <= 1)) throw new Error('motion.gaze.quietSaccade wants a share, 0 to 1');
   if (m.gaze.quietContact !== undefined && !(m.gaze.quietContact >= 0 && m.gaze.quietContact <= 1)) throw new Error('motion.gaze.quietContact wants a share, 0 to 1');
   range(m.listening.nodEverySec, 'motion.listening.nodEverySec');
   for (const k of ['lean', 'neck', 'turn', 'nod', 'bob', 'sway'] as const) {

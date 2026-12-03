@@ -496,6 +496,11 @@ describe('the signals', () => {
     }
     expect(talk.gaze.x).toBeCloseTo((-talk.head.yaw / 30) * 0.8, 1);
     expect(() => parseConfig({ engine: 't', model: 'm', motion: { gaze: { quietContact: 2 } } })).toThrow(/quietContact/);
+    // the eyes' own jumps, bigger while quiet
+    const jumps = (g: object, talking: boolean) => Math.max(...sampled(new Signals(parseConfig({ engine: 't', model: 'm', motion: { swing: noSwing, gaze: { contact: 0, ...g } } }), mulberry(3)), 60, talking, (p) => Math.abs(p.gaze.x)));
+    expect(jumps({ saccade: 0.1, quietSaccade: 0.4 }, false)).toBeGreaterThan(0.3);
+    expect(jumps({ saccade: 0.1, quietSaccade: 0.4 }, true)).toBeLessThan(0.11);
+    expect(() => parseConfig({ engine: 't', model: 'm', motion: { gaze: { quietSaccade: -1 } } })).toThrow(/quietSaccade/);
   });
 
   it('stops thinking by itself after a while', () => {
