@@ -483,6 +483,21 @@ describe('the signals', () => {
     expect(p.gaze.x).toBeCloseTo(-p.head.yaw / 30, 2); // back towards you
   });
 
+  it('eye contact may be freer while she is not speaking (quietContact), and back on you as she speaks', () => {
+    const c = parseConfig({ engine: 't', model: 'm', motion: { swing: noSwing, gaze: { saccade: 0, contact: 0.8, quietContact: 0.4, contactDeg: 30 }, byFeeling: { sulky: { turn: -15 } } } });
+    const s = new Signals(c);
+    s.apply({ name: 'body.feeling', data: { feeling: 'sulky' } });
+    const quiet = run(s, 4000);
+    expect(quiet.gaze.x).toBeCloseTo((-quiet.head.yaw / 30) * 0.4, 2);
+    let talk = quiet;
+    for (let f = 0; f < 200; f++) {
+      if (f % 3 === 0) s.apply({ name: 'speech.level', data: { level: 0.2 } });
+      talk = s.tick(20);
+    }
+    expect(talk.gaze.x).toBeCloseTo((-talk.head.yaw / 30) * 0.8, 1);
+    expect(() => parseConfig({ engine: 't', model: 'm', motion: { gaze: { quietContact: 2 } } })).toThrow(/quietContact/);
+  });
+
   it('stops thinking by itself after a while', () => {
     const s = new Signals(cfg, () => 0.1);
     s.apply({ name: 'hear.stop', data: {} });

@@ -114,6 +114,8 @@ export class Signals {
   private thinking = false;
   private thinkingSince = 0;
   private lookingAway = false;
+  /** How much the eyes keep on you now (gaze.contact speaking, quietContact not), eased between them. */
+  private contactNow = -1;
   private now = 0;
   /** The expression shown and the one before it, with how far the change is (0 to 1). */
   private look: { from: { name: string; weight: number }; to: { name: string; weight: number }; t: number };
@@ -347,8 +349,11 @@ export class Signals {
     if (this.thinking && this.now - this.thinkingSince > 4000) this.stopThinking();
     const gx = this.gazeX.step(dtMs, this.lookingAway ? 0 : m.gaze.saccade, m.gaze.saccadeEverySec, 0);
     const gy = this.gazeY.step(dtMs, this.lookingAway ? 0 : m.gaze.saccade * 0.6, m.gaze.saccadeEverySec, 0);
-    // eye contact: the eyes turn back against the head's turn (not while thinking)
-    const keep = this.lookingAway ? 0 : m.gaze.contact;
+    // eye contact: the eyes turn back against the head's turn (not while thinking); freer while she is not
+    // speaking if quietContact says so, eased so the eyes do not jump as she starts or stops
+    const contact = speaking ? m.gaze.contact : (m.gaze.quietContact ?? m.gaze.contact);
+    this.contactNow = this.contactNow < 0 ? contact : ease(this.contactNow, contact, dtMs, 800);
+    const keep = this.lookingAway ? 0 : this.contactNow;
     const back = { x: (-head.yaw / m.gaze.contactDeg) * keep, y: (head.pitch / m.gaze.contactDeg) * keep };
     return {
       mouth: awake ? this.mouth : 0,
