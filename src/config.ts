@@ -122,6 +122,13 @@ export interface Motion {
    * aside or while thinking.
    */
   gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; contactDeg: number };
+  /**
+   * A glance aside while she is quiet (not speaking, not thinking), not the eyes alone: about every `everySec` the
+   * head goes well over to a side, tilted `tilt` degrees, turned `turn` that way and lowered `down`, held for
+   * `holdSec`, then back. Off with all three 0 (the default). Evil in the game clip, while Neuro spoke, held
+   * such a tilt (15 to 25 degrees) for 1 to 3 s, every 4 to 5 s, her eyes staying on the camera.
+   */
+  glance: { everySec: [number, number]; holdSec: [number, number]; tilt: number; turn: number; down: number };
   /** Listening: a nod when they stop with chance nodChance, and now and then while they go on; the head tilted. */
   listening: { nodChance: number; nodEverySec: [number, number]; tilt: number };
   /** A nod: how deep (degrees) and how long (ms). */
@@ -216,6 +223,7 @@ export const defaultMotion: Motion = {
     asleep: { size: 0.3, slow: 1.5 },
   },
   gaze: { saccadeEverySec: [0.5, 2.5], saccade: 0.08, lookAwayThinking: 0.6, away: 0.5, contact: 0, contactDeg: 30 },
+  glance: { everySec: [4, 8], holdSec: [1, 3], tilt: 0, turn: 0, down: 0 },
   listening: { nodChance: 0.6, nodEverySec: [2, 5], tilt: 3 },
   nod: { deg: 8, ms: 450 },
   drowsyHeadDown: 6,
@@ -290,6 +298,9 @@ export function parseConfig(raw: unknown): BodyConfig {
   range(m.blink.everySec, 'motion.blink.everySec');
   range(m.gaze.saccadeEverySec, 'motion.gaze.saccadeEverySec');
   range(m.listening.nodEverySec, 'motion.listening.nodEverySec');
+  range(m.glance.everySec, 'motion.glance.everySec');
+  range(m.glance.holdSec, 'motion.glance.holdSec');
+  for (const f of ['tilt', 'turn', 'down'] as const) if (typeof m.glance[f] !== 'number') throw new Error(`motion.glance.${f} wants degrees`);
   for (const k of ['lean', 'neck', 'turn', 'nod', 'bob', 'sway'] as const) {
     const w = m.swing[k];
     for (const f of ['reach', 'reachSpread', 'sec', 'secSpread', 'link', 'centre', 'centreKeep', 'pause'] as const) if (typeof w[f] !== 'number' || !(w[f] >= 0)) throw new Error(`motion.swing.${k}.${f} wants a number, 0 or more`);

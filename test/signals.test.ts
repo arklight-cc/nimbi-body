@@ -196,6 +196,46 @@ describe('the signals', () => {
     expect(() => parseConfig({ engine: 'test', model: 'm', motion: { swing: { quiet: { size: 0.78, slow: 1.15, byAxis: { neck: -1 } } } } })).toThrow(/0 or more/);
   });
 
+  it('quiet, a glance aside now and then: the head well over to a side, held a moment; never while speaking', () => {
+    const mk = (glance?: object) => parseConfig({ engine: 'test', model: 'm', motion: { quietHeadDown: 0, swing: { ...noSwing, drift: { deg: 0, sec: 25 } }, ...(glance ? { glance } : {}) } });
+    const on = mk({ everySec: [4, 8], holdSec: [1, 3], tilt: 18, turn: 6, down: 3 });
+    const roll = sampled(new Signals(on, mulberry(8)), 600, false, (p) => p.head.roll);
+    // spells of the head over (more than half the tilt), and how long each held
+    const spells: { side: number; sec: number }[] = [];
+    let start = -1;
+    roll.forEach((r, i) => {
+      if (Math.abs(r) > 9 && start < 0) start = i;
+      if (Math.abs(r) <= 9 && start >= 0) {
+        spells.push({ side: Math.sign(roll[start]!), sec: (i - start) / 10 });
+        start = -1;
+      }
+    });
+    // about every 6 + 2 s: some 75 in 600 s, both sides, each about 1 to 3 s
+    expect(spells.length).toBeGreaterThan(55);
+    expect(spells.length).toBeLessThan(95);
+    expect(spells.filter((s) => s.side > 0).length / spells.length).toBeGreaterThan(0.35);
+    expect(spells.filter((s) => s.side > 0).length / spells.length).toBeLessThan(0.65);
+    expect(Math.min(...spells.map((s) => s.sec))).toBeGreaterThan(0.6);
+    expect(Math.max(...spells.map((s) => s.sec))).toBeLessThan(3.5);
+    // turned and lowered with it
+    const s = new Signals(on, mulberry(8));
+    let seen = false;
+    for (let f = 0; f < 50 * 60 && !seen; f++) {
+      const p = s.tick(20);
+      if (Math.abs(p.head.roll) > 17) {
+        seen = true;
+        expect(Math.sign(p.head.yaw)).toBe(Math.sign(p.head.roll));
+        expect(Math.abs(p.head.yaw)).toBeGreaterThan(5);
+        expect(p.head.pitch).toBeGreaterThan(2);
+      }
+    }
+    expect(seen).toBe(true);
+    // speaking: none; off by default
+    expect(Math.max(...sampled(new Signals(on, mulberry(8)), 120, true, (p) => Math.abs(p.head.roll)))).toBeLessThan(1);
+    expect(Math.max(...sampled(new Signals(mk(), mulberry(8)), 120, false, (p) => Math.abs(p.head.roll)))).toBeLessThan(1);
+    expect(() => mk({ everySec: [8, 4] })).toThrow();
+  });
+
   it('quiet, less than talking; asleep, small and slow; smooth all the while, never jumping', () => {
     const talk = sampled(new Signals(cfg, mulberry(3)), 600, true, (p) => p.body.roll);
     const quiet = sampled(new Signals(cfg, mulberry(3)), 600, false, (p) => p.body.roll);

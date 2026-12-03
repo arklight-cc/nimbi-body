@@ -114,6 +114,10 @@ export class Signals {
   private thinking = false;
   private thinkingSince = 0;
   private lookingAway = false;
+  /** A glance aside while quiet: the side (-1, 1; 0: none), until when, and when the next may come. */
+  private glanceSide = 0;
+  private glanceUntil = 0;
+  private nextGlance = 0;
   private now = 0;
   /** The expression shown and the one before it, with how far the change is (0 to 1). */
   private look: { from: { name: string; weight: number }; to: { name: string; weight: number }; t: number };
@@ -306,9 +310,24 @@ export class Signals {
     }
     // what comes and goes with a reason, eased in and out: the listening tilt, the feeling's head, sleepiness
     // the head lower asleep, drowsy, with some feelings, and a little whenever she is not speaking
-    const down = (asleep ? m.asleepHeadDown : this.state === 'drowsy' ? m.drowsyHeadDown : 0) + (awake && !speaking ? m.quietHeadDown : 0) + (fm.headDown ?? 0);
-    const tilt = (this.listening ? m.listening.tilt : 0) + (fm.tilt ?? 0);
-    this.held = { yaw: ease(this.held.yaw, fm.turn ?? 0, dtMs, 400), pitch: ease(this.held.pitch, down, dtMs, 400), roll: ease(this.held.roll, tilt, dtMs, 400) };
+    // a glance aside while quiet: the head well over to a side, held a moment (not the eyes alone, as in thinking)
+    const gl = m.glance;
+    if (!awake || speaking || this.thinking || !(gl.tilt || gl.turn || gl.down)) {
+      this.glanceSide = 0;
+      // not straight away when she goes quiet
+      this.nextGlance = Math.max(this.nextGlance, this.now + gl.everySec[0] * 1000);
+    } else if (this.glanceSide !== 0 && this.now >= this.glanceUntil) {
+      this.glanceSide = 0;
+      this.nextGlance = this.now + this.gap(gl.everySec);
+    } else if (this.glanceSide === 0 && this.now >= this.nextGlance) {
+      this.glanceSide = this.rnd() < 0.5 ? -1 : 1;
+      this.glanceUntil = this.now + this.gap(gl.holdSec);
+      if (this.rnd() < m.blink.withTurn) this.blinkNow();
+    }
+    const gs = this.glanceSide;
+    const down = (asleep ? m.asleepHeadDown : this.state === 'drowsy' ? m.drowsyHeadDown : 0) + (awake && !speaking ? m.quietHeadDown : 0) + (fm.headDown ?? 0) + (gs ? gl.down : 0);
+    const tilt = (this.listening ? m.listening.tilt : 0) + (fm.tilt ?? 0) + gs * gl.tilt;
+    this.held = { yaw: ease(this.held.yaw, (fm.turn ?? 0) + gs * gl.turn, dtMs, 400), pitch: ease(this.held.pitch, down, dtMs, 400), roll: ease(this.held.roll, tilt, dtMs, 400) };
     const head: Turn = {
       yaw: at.turn + sw.turnWithLean * at.lean + this.held.yaw,
       pitch: this.lagged(this.pitchSmooth, at.nod + this.held.pitch + nod, dtMs, sw.pitchSmoothSec),
