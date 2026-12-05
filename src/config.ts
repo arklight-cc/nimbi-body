@@ -133,6 +133,13 @@ export interface Motion {
    * during a glance aside or while thinking.
    */
   gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; quietContact?: number; quietSaccade?: number; centreBias?: number; contactDeg: number };
+  /**
+   * A quick turn aside, held (as on video 1): every `everySec` [min, max] seconds the head turns `deg` [min, max]
+   * degrees to a side in `turnSec` (an S curve), stays `holdSec` [min, max] and comes back the same way. The eyes
+   * go with the head: gaze.contact does not turn them back against it, only `contact` (0 to 1) of it. The head's
+   * own turning swings ease down by `calm` (0 to 1) while it is over. Awake, not while thinking. Off with deg [0, 0].
+   */
+  snap: { everySec: [number, number]; deg: [number, number]; turnSec: number; holdSec: [number, number]; contact: number; calm: number };
   /** Listening: a nod when they stop with chance nodChance, and now and then while they go on; the head tilted. */
   listening: { nodChance: number; nodEverySec: [number, number]; tilt: number };
   /** A nod: how deep (degrees) and how long (ms). */
@@ -227,6 +234,8 @@ export const defaultMotion: Motion = {
     asleep: { size: 0.3, slow: 1.5 },
   },
   gaze: { saccadeEverySec: [0.5, 2.5], saccade: 0.08, lookAwayThinking: 0.6, away: 0.5, contact: 0, contactDeg: 30 },
+  // off unless the settings give it degrees; video 1: about every 3 s, in 0.2 to 0.3 s, held 1 to 1.5 s
+  snap: { everySec: [2, 4], deg: [0, 0], turnSec: 0.25, holdSec: [1, 1.5], contact: 0.15, calm: 0 },
   listening: { nodChance: 0.6, nodEverySec: [2, 5], tilt: 3 },
   nod: { deg: 8, ms: 450 },
   drowsyHeadDown: 6,
@@ -304,6 +313,13 @@ export function parseConfig(raw: unknown): BodyConfig {
   if (m.gaze.centreBias !== undefined && !(m.gaze.centreBias >= 1 && m.gaze.centreBias <= 5)) throw new Error('motion.gaze.centreBias wants 1 to 5');
   if (m.gaze.quietContact !== undefined && !(m.gaze.quietContact >= 0 && m.gaze.quietContact <= 1)) throw new Error('motion.gaze.quietContact wants a share, 0 to 1');
   range(m.listening.nodEverySec, 'motion.listening.nodEverySec');
+  const sn = m.snap;
+  range(sn.everySec, 'motion.snap.everySec');
+  range(sn.holdSec, 'motion.snap.holdSec');
+  if (!(Array.isArray(sn.deg) && sn.deg.length === 2 && sn.deg[0] >= 0 && sn.deg[1] >= sn.deg[0] && sn.deg[1] <= 45)) throw new Error('motion.snap.deg wants [min, max] degrees, 0 to 45');
+  if (!(sn.turnSec > 0 && sn.turnSec <= 2)) throw new Error('motion.snap.turnSec wants seconds above 0, at most 2');
+  if (!(sn.contact >= 0 && sn.contact <= 1)) throw new Error('motion.snap.contact wants a share, 0 to 1');
+  if (!(sn.calm >= 0 && sn.calm <= 1)) throw new Error('motion.snap.calm wants a share, 0 to 1');
   for (const k of ['lean', 'neck', 'turn', 'nod', 'bob', 'sway'] as const) {
     const w = m.swing[k];
     for (const f of ['reach', 'reachSpread', 'sec', 'secSpread', 'link', 'centre', 'centreKeep', 'pause'] as const) if (typeof w[f] !== 'number' || !(w[f] >= 0)) throw new Error(`motion.swing.${k}.${f} wants a number, 0 or more`);

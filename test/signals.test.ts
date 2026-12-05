@@ -474,6 +474,48 @@ describe('the signals', () => {
     expect(Math.max(...breathing)).toBeGreaterThan(0.15);
   });
 
+  it('a quick turn aside now and then, held, speaking or not; the eyes go with it, all but snap.contact', () => {
+    const mk = (snap?: object, gaze?: object) => parseConfig({ engine: 'test', model: 'm', motion: { quietHeadDown: 0, swing: { ...noSwing, drift: { deg: 0, sec: 25 } }, gaze: { saccade: 0, contact: 0.8, contactDeg: 30, ...gaze }, ...(snap ? { snap } : {}) } });
+    const on = mk({ everySec: [2, 4], deg: [15, 15], turnSec: 0.25, holdSec: [1, 1.5], contact: 0.15 });
+    for (const talking of [false, true]) {
+      const yaw = sampled(new Signals(on, mulberry(5)), 300, talking, (p) => p.head.yaw);
+      // spells over half the turn: about every 3 + 1.25 + 0.5 s, some 63 in 300 s, both sides, each about 1.2 to 1.75 s
+      const spells: { side: number; sec: number }[] = [];
+      let start = -1;
+      yaw.forEach((y, i) => {
+        if (Math.abs(y) > 7.5 && start < 0) start = i;
+        if (Math.abs(y) <= 7.5 && start >= 0) {
+          spells.push({ side: Math.sign(yaw[start]!), sec: (i - start) / 10 });
+          start = -1;
+        }
+      });
+      expect(spells.length).toBeGreaterThan(50);
+      expect(spells.length).toBeLessThan(80);
+      expect(spells.filter((x) => x.side > 0).length / spells.length).toBeGreaterThan(0.3);
+      expect(spells.filter((x) => x.side > 0).length / spells.length).toBeLessThan(0.7);
+      expect(Math.min(...spells.map((x) => x.sec))).toBeGreaterThan(0.9);
+      expect(Math.max(...spells.map((x) => x.sec))).toBeLessThan(2.1);
+    }
+    // quick: from a tenth to nine tenths of the way in under 0.25 s
+    const s = new Signals(on, mulberry(5));
+    let from = -1;
+    let took = -1;
+    for (let f = 0; f < 50 * 20 && took < 0; f++) {
+      const p = s.tick(20);
+      const y = Math.abs(p.head.yaw);
+      if (from < 0 && y > 1.5) from = f;
+      if (from >= 0 && y > 13.5) took = (f - from) * 20;
+      // held: the eyes stay off you by all but 0.15 of the turn (contact 0.8 would have turned them back)
+      if (y > 14.9) expect(Math.abs(p.gaze.x)).toBeCloseTo((15 / 30) * 0.15, 2);
+    }
+    expect(took).toBeGreaterThan(0);
+    expect(took).toBeLessThan(250);
+    // off by default
+    expect(Math.max(...sampled(new Signals(mk(), mulberry(5)), 60, false, (p) => Math.abs(p.head.yaw)))).toBeLessThan(0.5);
+    expect(() => mk({ deg: [10, 50] })).toThrow(/0 to 45/);
+    expect(() => mk({ everySec: [4, 2] })).toThrow();
+  });
+
   it('eye contact: the eyes turn back against the head, so they stay on you', () => {
     const c = parseConfig({ engine: 't', model: 'm', motion: { swing: noSwing, gaze: { saccade: 0, contact: 1, contactDeg: 30 }, byFeeling: { sulky: { turn: -15 } } } });
     const s = new Signals(c);

@@ -146,6 +146,8 @@ export class Signals {
   /** A nod going on: ms into it, or -1. */
   private nodMs = -1;
   private nextListenNod = 0;
+  /** A quick turn aside: to which side (-1, 1), how far, the part ('' none, out, hold, back) and ms into it. */
+  private snap = { side: 0, deg: 0, part: '' as '' | 'out' | 'hold' | 'back', ms: 0, holdMs: 0, next: -1 };
   /** The six measured axes. */
   private readonly swings: Record<(typeof AXES)[number], Swing>;
   /** How large and how slow the swings are now, eased (quiet, asleep, a feeling come and go gently). */
@@ -347,6 +349,37 @@ export class Signals {
     const down = (asleep ? m.asleepHeadDown : this.state === 'drowsy' ? m.drowsyHeadDown : 0) + (awake && !speaking ? m.quietHeadDown : 0) + (fm.headDown ?? 0);
     const tilt = (this.listening ? m.listening.tilt : 0) + (fm.tilt ?? 0);
     this.held = { yaw: ease(this.held.yaw, fm.turn ?? 0, dtMs, 400), pitch: ease(this.held.pitch, down, dtMs, 400), roll: ease(this.held.roll, tilt, dtMs, 400) };
+    // a quick turn aside, held, and back (snap): S curves out and back
+    const sn = m.snap;
+    const st = this.snap;
+    // (no random draw while it is off, so settings without it move exactly as before)
+    if (st.next < 0 && sn.deg[1] > 0) st.next = this.now + this.gap(sn.everySec);
+    const can = awake && !this.thinking && sn.deg[1] > 0;
+    if (st.part === '' && can && st.next >= 0 && this.now >= st.next) {
+      st.side = this.rnd() < 0.5 ? -1 : 1;
+      st.deg = sn.deg[0] + (sn.deg[1] - sn.deg[0]) * this.rnd();
+      st.part = 'out';
+      st.ms = 0;
+      st.holdMs = this.gap(sn.holdSec);
+      if (st.deg >= m.blink.turnDeg && this.rnd() < m.blink.withTurn) this.blinkNow();
+    } else if (st.part !== '') {
+      st.ms += dtMs;
+      if (!can && st.part !== 'back') {
+        // she falls asleep or starts thinking: back from where the head is now
+        st.ms = st.part === 'out' ? (1 - Math.min(1, st.ms / (sn.turnSec * 1000))) * sn.turnSec * 1000 : 0;
+        st.part = 'back';
+      } else if (st.part === 'out' && st.ms >= sn.turnSec * 1000) [st.part, st.ms] = ['hold', 0];
+      else if (st.part === 'hold' && st.ms >= st.holdMs) [st.part, st.ms] = ['back', 0];
+      else if (st.part === 'back' && st.ms >= sn.turnSec * 1000) {
+        st.part = '';
+        st.next = this.now + this.gap(sn.everySec);
+      }
+    }
+    const sx = Math.min(1, st.ms / (sn.turnSec * 1000));
+    const s3 = sx * sx * (3 - 2 * sx);
+    const snapOut = st.part === 'out' ? s3 : st.part === 'hold' ? 1 : st.part === 'back' ? 1 - s3 : 0;
+    const snapYaw = st.side * st.deg * snapOut;
+    at.turn *= 1 - sn.calm * snapOut;
     // the head as one motion (withTurn): the nod goes with the turn as it is now, the turn is shown nodLeadSec
     // later (so the nod leads), and the tilt goes with the turn shown
     const wt = sw.withTurn;
@@ -358,7 +391,7 @@ export class Signals {
       turnTilt = wt.tilt * at.turn;
     }
     const head: Turn = {
-      yaw: at.turn + sw.turnWithLean * at.lean + this.held.yaw,
+      yaw: at.turn + sw.turnWithLean * at.lean + this.held.yaw + snapYaw,
       pitch: this.lagged(this.pitchSmooth, at.nod + turnNod + this.held.pitch + nod, dtMs, sw.pitchSmoothSec),
       // the neck bends with the body (the head tilts with the lean), and a little on its own
       roll: sw.tiltWithLean * at.lean + at.neck + turnTilt + this.held.roll,
@@ -403,7 +436,8 @@ export class Signals {
     const contact = speaking ? m.gaze.contact : (m.gaze.quietContact ?? m.gaze.contact);
     this.contactNow = this.contactNow < 0 ? contact : ease(this.contactNow, contact, dtMs, 800);
     const keep = this.lookingAway ? 0 : this.contactNow;
-    const back = { x: (-head.yaw / m.gaze.contactDeg) * keep, y: (head.pitch / m.gaze.contactDeg) * keep };
+    // a quick turn aside takes the eyes with it, all but snap.contact of it
+    const back = { x: (-(head.yaw - snapYaw) / m.gaze.contactDeg) * keep - (snapYaw / m.gaze.contactDeg) * (this.lookingAway ? 0 : sn.contact), y: (head.pitch / m.gaze.contactDeg) * keep };
     return {
       mouth: awake ? this.mouth : 0,
       expressions,
