@@ -349,7 +349,8 @@ export class Signals {
     const down = (asleep ? m.asleepHeadDown : this.state === 'drowsy' ? m.drowsyHeadDown : 0) + (awake && !speaking ? m.quietHeadDown : 0) + (fm.headDown ?? 0);
     const tilt = (this.listening ? m.listening.tilt : 0) + (fm.tilt ?? 0);
     this.held = { yaw: ease(this.held.yaw, fm.turn ?? 0, dtMs, 400), pitch: ease(this.held.pitch, down, dtMs, 400), roll: ease(this.held.roll, tilt, dtMs, 400) };
-    // a quick turn aside, held, and back (snap): S curves out and back
+    // a quick turn aside, held, and back (snap): S curves out and back, whose speed and push both start and end
+    // at 0 (smootherstep: with smoothstep the push came all at once and stopped all at once, a clunk; the owner)
     const sn = m.snap;
     const st = this.snap;
     // (no random draw while it is off, so settings without it move exactly as before)
@@ -376,8 +377,8 @@ export class Signals {
       }
     }
     const sx = Math.min(1, st.ms / (sn.turnSec * 1000));
-    const s3 = sx * sx * (3 - 2 * sx);
-    const snapOut = st.part === 'out' ? s3 : st.part === 'hold' ? 1 : st.part === 'back' ? 1 - s3 : 0;
+    const s5 = sx * sx * sx * (sx * (6 * sx - 15) + 10);
+    const snapOut = st.part === 'out' ? s5 : st.part === 'hold' ? 1 : st.part === 'back' ? 1 - s5 : 0;
     const snapYaw = st.side * st.deg * snapOut;
     at.turn *= 1 - sn.calm * snapOut;
     // the head as one motion (withTurn): the nod goes with the turn as it is now, the turn is shown nodLeadSec
@@ -404,7 +405,8 @@ export class Signals {
     // the whole of her follows the upper body a moment later again
     const all = lagged(this.bodyFollow.whole, bent, sw.follow.wholeSec);
     const body: Turn = {
-      yaw: follow(this.bodyFollow.yaw, (at.turn + sw.turnWithLean * at.lean) * sw.follow.yaw) + this.held.yaw * 0.2,
+      // (a quick turn aside too, as the head's other turns)
+      yaw: follow(this.bodyFollow.yaw, (at.turn + sw.turnWithLean * at.lean + snapYaw) * sw.follow.yaw) + this.held.yaw * 0.2,
       // forward and back with the head's nods (not with her head held low), a moment after it
       pitch: sw.follow.pitch ? follow(this.bodyFollow.pitch, (at.nod + nod) * sw.follow.pitch) : 0,
       roll: bent * sw.leanTo.body,

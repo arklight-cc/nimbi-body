@@ -135,9 +135,10 @@ export interface Motion {
   gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; quietContact?: number; quietSaccade?: number; centreBias?: number; contactDeg: number };
   /**
    * A quick turn aside, held (as on video 1): every `everySec` [min, max] seconds the head turns `deg` [min, max]
-   * degrees to a side in `turnSec` (an S curve), stays `holdSec` [min, max] and comes back the same way. The eyes
+   * degrees to a side in `turnSec` (an S curve starting and ending gently), stays `holdSec` [min, max] and comes back the same way. The eyes
    * go with the head: gaze.contact does not turn them back against it, only `contact` (0 to 1) of it. The head's
-   * own turning swings ease down by `calm` (0 to 1) while it is over. Awake, not while thinking. Off with deg [0, 0].
+   * own turning swings ease down by `calm` (0 to 1) while it is over. The upper body follows it as it follows
+   * the head's other turns (swing.follow). Awake, not while thinking. Off with deg [0, 0].
    */
   snap: { everySec: [number, number]; deg: [number, number]; turnSec: number; holdSec: [number, number]; contact: number; calm: number };
   /** Listening: a nod when they stop with chance nodChance, and now and then while they go on; the head tilted. */

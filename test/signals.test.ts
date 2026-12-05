@@ -510,6 +510,22 @@ describe('the signals', () => {
     }
     expect(took).toBeGreaterThan(0);
     expect(took).toBeLessThan(250);
+    // gently: no push all at once as it starts (the first 20 ms of 15 degrees in 0.25 s: 0.07; smoothstep gave 0.29), and the body follows
+    const g = new Signals(on, mulberry(5));
+    let prev = 0;
+    let started = false;
+    let bodyWith = 0;
+    for (let f = 0; f < 50 * 20; f++) {
+      const p = g.tick(20);
+      if (!started && Math.abs(p.head.yaw) > 0.001) {
+        started = true;
+        expect(Math.abs(p.head.yaw - prev)).toBeLessThan(0.1);
+      }
+      if (Math.abs(p.head.yaw) > 14.9) bodyWith = Math.max(bodyWith, p.body.yaw * Math.sign(p.head.yaw));
+      prev = p.head.yaw;
+    }
+    expect(started).toBe(true);
+    expect(bodyWith).toBeGreaterThan(5);
     // off by default
     expect(Math.max(...sampled(new Signals(mk(), mulberry(5)), 60, false, (p) => Math.abs(p.head.yaw)))).toBeLessThan(0.5);
     expect(() => mk({ deg: [10, 50] })).toThrow(/0 to 45/);
