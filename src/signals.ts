@@ -117,6 +117,10 @@ class Wander {
     } else this.value = ease(this.value, this.target, dtMs, this.smoothMs);
     return this.value;
   }
+  /** Picks its own next target at the next step (after set held it). */
+  release(): void {
+    this.left = 0;
+  }
   /** Goes to a target now (and holds it until the next turn). */
   set(target: number, holdMs: number): void {
     this.aim(target);
@@ -135,6 +139,9 @@ export class Signals {
   private thinking = false;
   private thinkingSince = 0;
   private lookingAway = false;
+  /** Quiet glances (gaze.quietGlance): ms until the next joint jump, and whether they drive the eyes now. */
+  private glanceLeft = 0;
+  private glancing = false;
   /** How much the eyes keep on you now (gaze.contact speaking, quietContact not), eased between them. */
   private contactNow = -1;
   private now = 0;
@@ -431,6 +438,34 @@ export class Signals {
     // the jumps: bigger while she is not speaking if quietSaccade says so
     const saccade = speaking ? m.gaze.saccade : (m.gaze.quietSaccade ?? m.gaze.saccade);
     const bias = m.gaze.centreBias ?? 1;
+    // quiet glances: one jump moves both ways at once; mostly back to you, now and then away
+    const qg = m.gaze.quietGlance;
+    if (qg && !speaking && !this.lookingAway) {
+      this.glancing = true;
+      this.glanceLeft -= dtMs;
+      if (this.glanceLeft <= 0) {
+        let tx = 0;
+        let ty = 0;
+        if (this.rnd() < qg.centre) this.glanceLeft = this.gap(m.gaze.saccadeEverySec);
+        else {
+          const out = () => {
+            const r = this.rnd() * 2 - 1;
+            return Math.sign(r) * Math.abs(r) ** bias;
+          };
+          tx = out() * saccade;
+          if (this.rnd() < qg.upDown) ty = out() * saccade * 0.6;
+          this.glanceLeft = this.gap(qg.awaySec);
+        }
+        // held until this timer says (the eyes' own timers do not move them meanwhile)
+        this.gazeX.set(tx, 1e12);
+        this.gazeY.set(ty, 1e12);
+      }
+    } else if (this.glancing && !this.lookingAway) {
+      // speaking again: the eyes' own jumps again
+      this.glancing = false;
+      this.gazeX.release();
+      this.gazeY.release();
+    }
     const gx = this.gazeX.step(dtMs, this.lookingAway ? 0 : saccade, m.gaze.saccadeEverySec, 0, bias);
     const gy = this.gazeY.step(dtMs, this.lookingAway ? 0 : saccade * 0.6, m.gaze.saccadeEverySec, 0, bias);
     // eye contact: the eyes turn back against the head's turn (not while thinking); freer while she is not
@@ -514,6 +549,8 @@ export class Signals {
     // back to them
     this.gazeX.set(0, 800);
     this.gazeY.set(0, 800);
+    // quiet glances take over from there after the same moment
+    this.glanceLeft = 800;
   }
 
   private gap(r: readonly [number, number]) {

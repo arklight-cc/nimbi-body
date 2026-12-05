@@ -532,6 +532,43 @@ describe('the signals', () => {
     expect(() => mk({ everySec: [4, 2] })).toThrow();
   });
 
+  it('quiet glances: the eyes mostly on you, away now and then, both ways in one move, up or down only some of the time', () => {
+    const mk = (quietGlance?: object) => parseConfig({ engine: 't', model: 'm', motion: { swing: noSwing, gaze: { contact: 0, saccade: 0.12, quietSaccade: 1, centreBias: 2, saccadeEverySec: [0.4, 2], ...(quietGlance ? { quietGlance } : {}) } } });
+    const on = mk({ centre: 0.6, upDown: 0.5, awaySec: [0.4, 1.2] });
+    const s = new Signals(on, mulberry(9));
+    const X: number[] = [];
+    const Y: number[] = [];
+    for (let f = 0; f < 50 * 600; f++) {
+      const p = s.tick(20);
+      X.push(p.gaze.x);
+      Y.push(p.gaze.y);
+    }
+    // on you (both within 0.05) most of the time: 0.6 x 1.2 s against 0.4 x 0.8 s, some 0.69 less the glides
+    const on0 = X.filter((x, i) => Math.abs(x) < 0.05 && Math.abs(Y[i]!) < 0.05).length / X.length;
+    expect(on0).toBeGreaterThan(0.55);
+    expect(on0).toBeLessThan(0.75);
+    // each move starts both ways in the same frame (a move: a frame where either starts to change from still)
+    let both = 0;
+    let one = 0;
+    for (let i = 2; i < X.length; i++) {
+      const sx = X[i - 1] === X[i - 2] && X[i] !== X[i - 1];
+      const sy = Y[i - 1] === Y[i - 2] && Y[i] !== Y[i - 1];
+      if (sx && sy) both++;
+      else if (sy && !sx) one++;
+    }
+    expect(one).toBe(0);
+    expect(both).toBeGreaterThan(50);
+    // away: up or down too about half the time
+    const away = X.map((x, i) => (Math.abs(x) > 0.2 && X[i - 1] === x ? Math.abs(Y[i]!) > 0.001 : null)).filter((v) => v !== null);
+    const share = away.filter(Boolean).length / away.length;
+    expect(share).toBeGreaterThan(0.35);
+    expect(share).toBeLessThan(0.65);
+    // speaking: as without it
+    const talk = (c: ReturnType<typeof mk>) => sampled(new Signals(c, mulberry(9)), 30, true, (p) => p.gaze.x);
+    expect(talk(on)).toEqual(talk(mk()));
+    expect(() => mk({ centre: 2, upDown: 0.5, awaySec: [0.4, 1.2] })).toThrow(/quietGlance/);
+  });
+
   it('eye contact: the eyes turn back against the head, so they stay on you', () => {
     const c = parseConfig({ engine: 't', model: 'm', motion: { swing: noSwing, gaze: { saccade: 0, contact: 1, contactDeg: 30 }, byFeeling: { sulky: { turn: -15 } } } });
     const s = new Signals(c);

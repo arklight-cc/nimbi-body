@@ -131,8 +131,13 @@ export interface Motion {
    * much the jumps keep near the middle; each lands at saccade x r^centreBias of the way out, r even from 0 to 1,
    * so 1 is even and 2 lands within half the range three times in four, now and then out to the edge. Not
    * during a glance aside or while thinking.
+   *
+   * `quietGlance` (left out: none), while she is not speaking: the eyes rest on you and look away now and then.
+   * Across and up and down jump together, as one move. Each jump goes back to the middle with chance `centre`
+   * (held saccadeEverySec), or away (held `awaySec`): across by quietSaccade (centreBias as above), and up or
+   * down too only with chance `upDown`.
    */
-  gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; quietContact?: number; quietSaccade?: number; centreBias?: number; contactDeg: number };
+  gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; quietContact?: number; quietSaccade?: number; centreBias?: number; contactDeg: number; quietGlance?: { centre: number; upDown: number; awaySec: [number, number] } };
   /**
    * A quick turn aside, held (as on video 1): every `everySec` [min, max] seconds the head turns `deg` [min, max]
    * degrees to a side in `turnSec` (an S curve starting and ending gently), stays `holdSec` [min, max] and comes back the same way. The eyes
@@ -312,6 +317,11 @@ export function parseConfig(raw: unknown): BodyConfig {
   range(m.gaze.saccadeEverySec, 'motion.gaze.saccadeEverySec');
   if (m.gaze.quietSaccade !== undefined && !(m.gaze.quietSaccade >= 0 && m.gaze.quietSaccade <= 1)) throw new Error('motion.gaze.quietSaccade wants a share, 0 to 1');
   if (m.gaze.centreBias !== undefined && !(m.gaze.centreBias >= 1 && m.gaze.centreBias <= 5)) throw new Error('motion.gaze.centreBias wants 1 to 5');
+  const qg = m.gaze.quietGlance;
+  if (qg !== undefined) {
+    if (!isObj(qg) || !(qg.centre >= 0 && qg.centre <= 1) || !(qg.upDown >= 0 && qg.upDown <= 1)) throw new Error('motion.gaze.quietGlance wants { "centre": 0 to 1, "upDown": 0 to 1, "awaySec": [min, max] }');
+    range(qg.awaySec, 'motion.gaze.quietGlance.awaySec');
+  }
   if (m.gaze.quietContact !== undefined && !(m.gaze.quietContact >= 0 && m.gaze.quietContact <= 1)) throw new Error('motion.gaze.quietContact wants a share, 0 to 1');
   range(m.listening.nodEverySec, 'motion.listening.nodEverySec');
   const sn = m.snap;
