@@ -567,6 +567,36 @@ describe('the signals', () => {
     const talk = (c: ReturnType<typeof mk>) => sampled(new Signals(c, mulberry(9)), 30, true, (p) => p.gaze.x);
     expect(talk(on)).toEqual(talk(mk()));
     expect(() => mk({ centre: 2, upDown: 0.5, awaySec: [0.4, 1.2] })).toThrow(/quietGlance/);
+    // awayFrom: away jumps land evenly from that share of the way out (not kept near the middle by centreBias)
+    const far = new Signals(mk({ centre: 0.4, upDown: 0.5, awaySec: [0.4, 1.2], awayFrom: 0.4 }), mulberry(9));
+    const awayX: number[] = [];
+    let px = 0;
+    for (let f = 0; f < 50 * 600; f++) {
+      const x = far.tick(20).gaze.x;
+      if (x === px && x !== 0) awayX.push(Math.abs(x));
+      px = x;
+    }
+    expect(Math.min(...awayX)).toBeGreaterThan(0.399);
+    expect(Math.max(...awayX)).toBeLessThan(1.001);
+    const med = [...awayX].sort((a, b) => a - b)[awayX.length >> 1]!;
+    expect(med).toBeGreaterThan(0.6);
+    expect(med).toBeLessThan(0.8);
+    // centreSec: held on you that long (left out: saccadeEverySec)
+    const held = (c: ReturnType<typeof mk>) => {
+      const g = new Signals(c, mulberry(9));
+      const runs: number[] = [];
+      let n = 0;
+      for (let f = 0; f < 50 * 300; f++) {
+        const p = g.tick(20);
+        if (p.gaze.x === 0 && p.gaze.y === 0) n++;
+        else if (n) {
+          runs.push(n * 0.02);
+          n = 0;
+        }
+      }
+      return runs.reduce((a, b) => a + b, 0) / runs.length;
+    };
+    expect(held(mk({ centre: 0.6, upDown: 0.5, awaySec: [0.4, 1.2], centreSec: [3, 4] }))).toBeGreaterThan(1.8 * held(on)); // runs on you chain jumps back to the middle: 1.2 s held each against 3.5
   });
 
   it('eye contact: the eyes turn back against the head, so they stay on you', () => {

@@ -446,13 +446,15 @@ export class Signals {
       if (this.glanceLeft <= 0) {
         let tx = 0;
         let ty = 0;
-        if (this.rnd() < qg.centre) this.glanceLeft = this.gap(m.gaze.saccadeEverySec);
+        if (this.rnd() < qg.centre) this.glanceLeft = this.gap(qg.centreSec ?? m.gaze.saccadeEverySec);
         else {
-          const out = () => {
+          const out = (from?: number) => {
             const r = this.rnd() * 2 - 1;
-            return Math.sign(r) * Math.abs(r) ** bias;
+            return Math.sign(r) * (from === undefined ? Math.abs(r) ** bias : from + (1 - from) * Math.abs(r));
           };
-          tx = out() * saccade;
+          // across evenly from awayFrom; up and down kept near the middle as centreBias says (her eyes up long
+          // looked wrong to the owner)
+          tx = out(qg.awayFrom) * saccade;
           if (this.rnd() < qg.upDown) ty = out() * saccade * 0.6;
           this.glanceLeft = this.gap(qg.awaySec);
         }

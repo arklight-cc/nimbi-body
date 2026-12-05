@@ -134,10 +134,12 @@ export interface Motion {
    *
    * `quietGlance` (left out: none), while she is not speaking: the eyes rest on you and look away now and then.
    * Across and up and down jump together, as one move. Each jump goes back to the middle with chance `centre`
-   * (held saccadeEverySec), or away (held `awaySec`): across by quietSaccade (centreBias as above), and up or
-   * down too only with chance `upDown`.
+   * (held `centreSec`, left out: saccadeEverySec), or away (held `awaySec`): across by quietSaccade, and up or down
+   * too only with chance `upDown`; how far across: evenly from `awayFrom` of the way to the edge (left out: as
+   * centreBias says, which already keeps near the middle what the jumps back to it keep there); up and down: as
+   * centreBias says.
    */
-  gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; quietContact?: number; quietSaccade?: number; centreBias?: number; contactDeg: number; quietGlance?: { centre: number; upDown: number; awaySec: [number, number] } };
+  gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; quietContact?: number; quietSaccade?: number; centreBias?: number; contactDeg: number; quietGlance?: { centre: number; upDown: number; awaySec: [number, number]; centreSec?: [number, number]; awayFrom?: number } };
   /**
    * A quick turn aside, held (as on video 1): every `everySec` [min, max] seconds the head turns `deg` [min, max]
    * degrees to a side in `turnSec` (an S curve starting and ending gently), stays `holdSec` [min, max] and comes back the same way. The eyes
@@ -321,6 +323,8 @@ export function parseConfig(raw: unknown): BodyConfig {
   if (qg !== undefined) {
     if (!isObj(qg) || !(qg.centre >= 0 && qg.centre <= 1) || !(qg.upDown >= 0 && qg.upDown <= 1)) throw new Error('motion.gaze.quietGlance wants { "centre": 0 to 1, "upDown": 0 to 1, "awaySec": [min, max] }');
     range(qg.awaySec, 'motion.gaze.quietGlance.awaySec');
+    if (qg.centreSec !== undefined) range(qg.centreSec, 'motion.gaze.quietGlance.centreSec');
+    if (qg.awayFrom !== undefined && !(qg.awayFrom >= 0 && qg.awayFrom <= 1)) throw new Error('motion.gaze.quietGlance.awayFrom wants a share, 0 to 1');
   }
   if (m.gaze.quietContact !== undefined && !(m.gaze.quietContact >= 0 && m.gaze.quietContact <= 1)) throw new Error('motion.gaze.quietContact wants a share, 0 to 1');
   range(m.listening.nodEverySec, 'motion.listening.nodEverySec');
