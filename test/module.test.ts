@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Kernel } from '@arklight/nimbi-kernel';
 import { describe, expect, it } from 'vitest';
 import { BodyModule } from '../src/module.ts';
-import { limitPose, limitTurn, soft, type Pose } from '../src/index.ts';
+import { limitPose, limitTurn, parseConfig, soft, type Pose } from '../src/index.ts';
 
 const settings = (o: object = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'nimbi-body-'));
@@ -47,6 +47,20 @@ describe('the body in the core', () => {
 });
 
 describe('the turns eased into the model\'s limits', () => {
+  it('softLimit.fromFor: one turn eased from its own share, the others from the shared one', () => {
+    const p = { head: { yaw: 25, pitch: 0, roll: 0 }, body: { yaw: 5.5, pitch: 0, roll: 7 } } as Pose;
+    const limits = { head: { yaw: [-30, 30] as [number, number] }, body: { yaw: [-10, 10] as [number, number], roll: [-10, 10] as [number, number] } };
+    const l = limitPose(p, { softLimit: { curve: 'tanh', from: 0.6, fromFor: { 'body.yaw': 0.5 } }, limits });
+    expect(l.body.yaw).toBeCloseTo(soft(5.5, 10, 0.5), 12);
+    expect(l.body.yaw).toBeLessThan(5.5);
+    expect(l.body.roll).toBeCloseTo(soft(7, 10, 0.6), 12);
+    expect(l.head.yaw).toBeCloseTo(soft(25, 30, 0.6), 12);
+    const mk = (fromFor: unknown) => parseConfig({ engine: 't', model: 'm', softLimit: { curve: 'tanh', from: 0.6, fromFor } });
+    expect(() => mk({ 'body.twist': 0.5 })).toThrow(/head.yaw/);
+    expect(() => mk({ 'body.yaw': 1.5 })).toThrow(/share/);
+    expect(mk({ 'body.yaw': 0.5 }).softLimit).toEqual({ curve: 'tanh', from: 0.6, fromFor: { 'body.yaw': 0.5 } });
+  });
+
   it('only with limits and a softLimit; each side its own; a formula the same as its name', () => {
     expect(soft(4, 10)).toBe(4);
     expect(soft(30, 10)).toBeLessThan(10);

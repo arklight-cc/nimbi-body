@@ -166,7 +166,8 @@ export interface Motion {
 }
 
 /** "clamp", "tanh" from a share, or a formula of x (how far the turn is, x its limit) to how far it goes (x its limit). */
-export type SoftLimit = { curve: 'clamp' } | { curve: 'tanh'; from: number } | { curve: string };
+/** `fromFor` ("tanh" only): another `from` for some turns, by "head.yaw", "body.yaw" and so on. */
+export type SoftLimit = { curve: 'clamp' } | { curve: 'tanh'; from: number; fromFor?: Record<string, number> } | { curve: string };
 
 export interface BodyConfig {
   /** The core's window. */
@@ -312,6 +313,13 @@ export function parseConfig(raw: unknown): BodyConfig {
       expectAt(sl.curve, 0, 0, 'softLimit.curve');
     }
     if (sl.curve === 'tanh' && !(typeof sl.from === 'number' && sl.from > 0 && sl.from < 1)) throw new Error('softLimit.from wants a share between 0 and 1 (e.g. 0.6)');
+    if (sl.fromFor !== undefined) {
+      if (sl.curve !== 'tanh' || !isObj(sl.fromFor)) throw new Error('softLimit.fromFor goes with "tanh": { "body.yaw": 0.5, ... }');
+      for (const [k, v] of Object.entries(sl.fromFor)) {
+        if (!/^(head|body)\.(yaw|pitch|roll)$/.test(k)) throw new Error(`softLimit.fromFor.${k}: name a turn as "head.yaw", "body.roll" and so on`);
+        if (!(typeof v === 'number' && v > 0 && v < 1)) throw new Error(`softLimit.fromFor.${k} wants a share between 0 and 1`);
+      }
+    }
   }
   for (const [f, look] of Object.entries(cfg.feelings)) if (!isObj(look) || typeof look.expression !== 'string') throw new Error(`feelings.${f} wants { "expression": "<the model's name>" }`);
   const m = cfg.motion;
