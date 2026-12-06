@@ -30,6 +30,9 @@ export type FeelingMotion = {
 export const SWING_AXES = ['lean', 'neck', 'turn', 'nod', 'bob', 'sway'] as const;
 export type SwingAxis = (typeof SWING_AXES)[number];
 
+/** The eyes resting on you and looking away now and then (motion.gaze.quietGlance, talkGlance). */
+export type Glance = { centre: number; upDown: number; awaySec: [number, number]; centreSec?: [number, number]; awayFrom?: number };
+
 export interface Motion {
   /** How long a change of expression takes (ms). */
   feelingFadeMs: number;
@@ -138,8 +141,11 @@ export interface Motion {
    * too only with chance `upDown`; how far across: evenly from `awayFrom` of the way to the edge (left out: as
    * centreBias says, which already keeps near the middle what the jumps back to it keep there); up and down: as
    * centreBias says.
+   *
+   * `talkGlance` (left out: none, the eyes' own jumps across and up and down apart): the same while she speaks,
+   * by `saccade`.
    */
-  gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; quietContact?: number; quietSaccade?: number; centreBias?: number; contactDeg: number; quietGlance?: { centre: number; upDown: number; awaySec: [number, number]; centreSec?: [number, number]; awayFrom?: number } };
+  gaze: { saccadeEverySec: [number, number]; saccade: number; lookAwayThinking: number; away: number; contact: number; quietContact?: number; quietSaccade?: number; centreBias?: number; contactDeg: number; quietGlance?: Glance; talkGlance?: Glance };
   /**
    * A quick turn aside, held (as on video 1): every `everySec` [min, max] seconds the head turns `deg` [min, max]
    * degrees to a side in `turnSec` (an S curve starting and ending gently), stays `holdSec` [min, max] and comes back the same way. The eyes
@@ -327,12 +333,13 @@ export function parseConfig(raw: unknown): BodyConfig {
   range(m.gaze.saccadeEverySec, 'motion.gaze.saccadeEverySec');
   if (m.gaze.quietSaccade !== undefined && !(m.gaze.quietSaccade >= 0 && m.gaze.quietSaccade <= 1)) throw new Error('motion.gaze.quietSaccade wants a share, 0 to 1');
   if (m.gaze.centreBias !== undefined && !(m.gaze.centreBias >= 1 && m.gaze.centreBias <= 5)) throw new Error('motion.gaze.centreBias wants 1 to 5');
-  const qg = m.gaze.quietGlance;
-  if (qg !== undefined) {
-    if (!isObj(qg) || !(qg.centre >= 0 && qg.centre <= 1) || !(qg.upDown >= 0 && qg.upDown <= 1)) throw new Error('motion.gaze.quietGlance wants { "centre": 0 to 1, "upDown": 0 to 1, "awaySec": [min, max] }');
-    range(qg.awaySec, 'motion.gaze.quietGlance.awaySec');
-    if (qg.centreSec !== undefined) range(qg.centreSec, 'motion.gaze.quietGlance.centreSec');
-    if (qg.awayFrom !== undefined && !(qg.awayFrom >= 0 && qg.awayFrom <= 1)) throw new Error('motion.gaze.quietGlance.awayFrom wants a share, 0 to 1');
+  for (const name of ['quietGlance', 'talkGlance'] as const) {
+    const qg = m.gaze[name];
+    if (qg === undefined) continue;
+    if (!isObj(qg) || !(qg.centre >= 0 && qg.centre <= 1) || !(qg.upDown >= 0 && qg.upDown <= 1)) throw new Error(`motion.gaze.${name} wants { "centre": 0 to 1, "upDown": 0 to 1, "awaySec": [min, max] }`);
+    range(qg.awaySec, `motion.gaze.${name}.awaySec`);
+    if (qg.centreSec !== undefined) range(qg.centreSec, `motion.gaze.${name}.centreSec`);
+    if (qg.awayFrom !== undefined && !(qg.awayFrom >= 0 && qg.awayFrom <= 1)) throw new Error(`motion.gaze.${name}.awayFrom wants a share, 0 to 1`);
   }
   if (m.gaze.quietContact !== undefined && !(m.gaze.quietContact >= 0 && m.gaze.quietContact <= 1)) throw new Error('motion.gaze.quietContact wants a share, 0 to 1');
   range(m.listening.nodEverySec, 'motion.listening.nodEverySec');

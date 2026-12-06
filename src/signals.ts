@@ -139,9 +139,9 @@ export class Signals {
   private thinking = false;
   private thinkingSince = 0;
   private lookingAway = false;
-  /** Quiet glances (gaze.quietGlance): ms until the next joint jump, and whether they drive the eyes now. */
+  /** Glances (gaze.quietGlance, talkGlance): ms until the next joint jump, and which drive the eyes now. */
   private glanceLeft = 0;
-  private glancing = false;
+  private glancing: '' | 'quiet' | 'talk' = '';
   /** How much the eyes keep on you now (gaze.contact speaking, quietContact not), eased between them. */
   private contactNow = -1;
   private now = 0;
@@ -438,10 +438,13 @@ export class Signals {
     // the jumps: bigger while she is not speaking if quietSaccade says so
     const saccade = speaking ? m.gaze.saccade : (m.gaze.quietSaccade ?? m.gaze.saccade);
     const bias = m.gaze.centreBias ?? 1;
-    // quiet glances: one jump moves both ways at once; mostly back to you, now and then away
-    const qg = m.gaze.quietGlance;
-    if (qg && !speaking && !this.lookingAway) {
-      this.glancing = true;
+    // glances: one jump moves both ways at once; mostly back to you, now and then away
+    const qg = speaking ? m.gaze.talkGlance : m.gaze.quietGlance;
+    if (qg && !this.lookingAway) {
+      const mode = speaking ? 'talk' : 'quiet';
+      // from quiet to talking or back: the other's hold (wider or narrower) ends now
+      if (this.glancing && this.glancing !== mode) this.glanceLeft = 0;
+      this.glancing = mode;
       this.glanceLeft -= dtMs;
       if (this.glanceLeft <= 0) {
         let tx = 0;
@@ -463,8 +466,8 @@ export class Signals {
         this.gazeY.set(ty, 1e12);
       }
     } else if (this.glancing && !this.lookingAway) {
-      // speaking again: the eyes' own jumps again
-      this.glancing = false;
+      // no glances now: the eyes' own jumps again
+      this.glancing = '';
       this.gazeX.release();
       this.gazeY.release();
     }
@@ -551,8 +554,9 @@ export class Signals {
     // back to them
     this.gazeX.set(0, 800);
     this.gazeY.set(0, 800);
-    // quiet glances take over from there after the same moment
+    // glances take over from there after the same moment, quiet or talking
     this.glanceLeft = 800;
+    this.glancing = '';
   }
 
   private gap(r: readonly [number, number]) {

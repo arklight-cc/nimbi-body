@@ -599,6 +599,51 @@ describe('the signals', () => {
     expect(held(mk({ centre: 0.6, upDown: 0.5, awaySec: [0.4, 1.2], centreSec: [3, 4] }))).toBeGreaterThan(1.8 * held(on)); // runs on you chain jumps back to the middle: 1.2 s held each against 3.5
   });
 
+  it('talk glances: the same while she speaks, by saccade; the quiet hold ends as she starts', () => {
+    const qg = { centre: 0.4, upDown: 0.5, awaySec: [1, 2.5], awayFrom: 0.4 };
+    const tg = { centre: 0.7, upDown: 0.5, awaySec: [0.5, 1.5], centreSec: [2, 4], awayFrom: 0.4 };
+    const mk = (talkGlance?: object) => parseConfig({ engine: 't', model: 'm', motion: { swing: noSwing, gaze: { contact: 0, saccade: 0.12, quietSaccade: 1, centreBias: 2, saccadeEverySec: [0.4, 2], quietGlance: qg, ...(talkGlance ? { talkGlance } : {}) } } });
+    const s = new Signals(mk(tg), mulberry(4));
+    const X: number[] = [];
+    const Y: number[] = [];
+    for (let f = 0; f < 50 * 600; f++) {
+      s.apply({ name: 'speech.level', data: { level: 0.2 } });
+      const p = s.tick(20);
+      X.push(p.gaze.x);
+      Y.push(p.gaze.y);
+    }
+    // within the talking jumps, never as wide as the quiet ones
+    expect(Math.max(...X.map(Math.abs))).toBeLessThan(0.1201);
+    // on you most of the time: 0.7 x 3 s against 0.3 x 1 s
+    const on0 = X.filter((x, i) => x === 0 && Y[i] === 0).length / X.length;
+    expect(on0).toBeGreaterThan(0.75);
+    // each move starts both ways in the same frame
+    let one = 0;
+    let both = 0;
+    for (let i = 2; i < X.length; i++) {
+      const sx = X[i - 1] === X[i - 2] && X[i] !== X[i - 1];
+      const sy = Y[i - 1] === Y[i - 2] && Y[i] !== Y[i - 1];
+      if (sx && sy) both++;
+      else if (sy && !sx) one++;
+    }
+    expect(one).toBe(0);
+    expect(both).toBeGreaterThan(50);
+    // quiet, then speaking: a wide quiet look away is let go within the glide, not held on
+    const q = new Signals(mk(tg), mulberry(2));
+    let wide = 0;
+    for (let f = 0; f < 50 * 60 && !wide; f++) {
+      const p = q.tick(20);
+      if (Math.abs(p.gaze.x) > 0.5) wide = f;
+    }
+    expect(wide).toBeGreaterThan(0);
+    const after = sampled(q, 1, true, (p) => Math.abs(p.gaze.x));
+    expect(after[after.length - 1]!).toBeLessThan(0.1201);
+    // without talkGlance: speaking as before
+    const plain = (c: ReturnType<typeof mk>) => sampled(new Signals(c, mulberry(9)), 30, true, (p) => p.gaze.x);
+    expect(plain(mk())).toEqual(plain(parseConfig({ engine: 't', model: 'm', motion: { swing: noSwing, gaze: { contact: 0, saccade: 0.12, quietSaccade: 1, centreBias: 2, saccadeEverySec: [0.4, 2] } } })));
+    expect(() => mk({ centre: 0.7, upDown: 2, awaySec: [0.5, 1.5] })).toThrow(/talkGlance/);
+  });
+
   it('eye contact: the eyes turn back against the head, so they stay on you', () => {
     const c = parseConfig({ engine: 't', model: 'm', motion: { swing: noSwing, gaze: { saccade: 0, contact: 1, contactDeg: 30 }, byFeeling: { sulky: { turn: -15 } } } });
     const s = new Signals(c);
